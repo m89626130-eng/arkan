@@ -2483,16 +2483,18 @@ private object DxfKmlImporter {
         }
         // A manually placed manhole has local drawing coordinates and placeholder E/N.
         // Derive its geographic position from the single project UTM origin instead.
-        val utmPositions = manholes.associate { mh ->
-            mh.id to if (mh.coordinatesKnown && mh.easting in 100000.0..900000.0 && mh.northing in 0.0..10000000.0) {
+        // Keep coordinates aligned by list position, never by manhole label.
+        // This prevents duplicate/reused labels from assigning one manhole's location to another.
+        val utmPositions = manholes.map { mh ->
+            if (mh.coordinatesKnown && mh.easting in 100000.0..900000.0 && mh.northing in 0.0..10000000.0) {
                 mh.easting to mh.northing
             } else {
                 localToUtm(mh.point, originEasting, originNorthing)
             }
         }
         val placemarks = StringBuilder()
-        manholes.forEach { mh ->
-            val (east, north) = utmPositions.getValue(mh.id)
+        manholes.forEachIndexed { manholeIndex, mh ->
+            val (east, north) = utmPositions[manholeIndex]
             val geo = utmToWgs84(east, north, mh.altitude, zone)
             placemarks.append("<Placemark><name>${xmlEscape(mh.id)}</name><Point><coordinates>${fmt(geo.lon)},${fmt(geo.lat)},${fmt(geo.alt)}</coordinates></Point></Placemark>")
         }
@@ -2505,8 +2507,11 @@ private object DxfKmlImporter {
                 val startDistance = hypot((start.point.x - pipe.a.x).toDouble(), (start.point.y - pipe.a.y).toDouble())
                 val endDistance = hypot((end.point.x - pipe.b.x).toDouble(), (end.point.y - pipe.b.y).toDouble())
                 if (startDistance <= maxSnapPixels && endDistance <= maxSnapPixels) {
-                    val (startE, startN) = utmPositions.getValue(start.id)
-                    val (endE, endN) = utmPositions.getValue(end.id)
+                    val startIndex = manholes.indexOfFirst { it === start }
+                    val endIndex = manholes.indexOfFirst { it === end }
+                    if (startIndex < 0 || endIndex < 0) return@forEachIndexed
+                    val (startE, startN) = utmPositions[startIndex]
+                    val (endE, endN) = utmPositions[endIndex]
                     val a = utmToWgs84(startE, startN, start.altitude, zone)
                     val b = utmToWgs84(endE, endN, end.altitude, zone)
                     val name = xmlEscape("${pipe.layer} - Pipe ${index + 1}")
