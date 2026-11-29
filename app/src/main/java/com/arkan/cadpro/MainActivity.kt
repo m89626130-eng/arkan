@@ -671,14 +671,22 @@ private fun ArkanApp() {
             val selectedZone = utmZone.toIntOrNull() ?: 38
             require(selectedZone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
             val convertedImportedKml = importedDxfRaw?.let { DxfKmlImporter.convert(it, selectedZone).kml } ?: importedKml
-            val manualNetwork = if (convertedImportedKml == null && manholes.isNotEmpty()) DxfKmlImporter.convertManual(manholes, pipes, selectedZone) else null
+            val manualNetwork = if (convertedImportedKml == null && manholes.isNotEmpty()) {
+                val originEasting = referenceEasting.toDoubleOrNull()
+                val originNorthing = referenceNorthing.toDoubleOrNull()
+                require(originEasting != null && originNorthing != null) {
+                    "اضبط نقطة مرجعية واحدة للمشروع من زر UTM قبل تصدير شبكة المجاري."
+                }
+                DxfKmlImporter.convertManual(manholes, pipes, selectedZone, originEasting, originNorthing)
+            } else null
             val lon = longitude.toDouble(); val lat = latitude.toDouble()
             require(convertedImportedKml != null || manualNetwork != null || (lon in -180.0..180.0 && lat in -90.0..90.0))
             val outputKml = convertedImportedKml ?: manualNetwork?.first ?: KmlPointWriter.point("ARKAN reference point", lon, lat)
             context.contentResolver.openOutputStream(uri)?.use { OutputStreamWriter(it, Charsets.UTF_8).use { writer -> writer.write(outputKml) } }
             status = when {
                 convertedImportedKml != null -> "تم تصدير شبكة CAD إلى KML وفق UTM Zone ${selectedZone}N."
-                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} مقطع أنبوب بإحداثيات UTM Zone ${utmZone}N."
+                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} من أصل ${pipes.size} مقطع أنبوب بإحداثيات UTM Zone ${utmZone}N."
+                    .let { message -> if (manualNetwork.second < pipes.size) "$message بعض الأنابيب لم تُصدّر لأن نهاياتها لا تتطابق مع مواقع المناهيل ضمن 3 أمتار." else message }
                 else -> "تم حفظ نقطة KML المرجعية."
             }
         } catch (e: Exception) { status = "تعذر تصدير KML: ${e.message}" }
@@ -2320,11 +2328,31 @@ private object DxfKmlImporter {
     private data class GeoPoint(val lon: Double, val lat: Double, val alt: Double)
     private data class DxfPosition(val east: Double, val north: Double, val alt: Double)
     private data class DxfLabel(val east: Double, val north: Double, val text: String)
-    fun convertManual(manholes: List<Manhole>, pipes: List<Pipe>, zone: Int): Pair<String, Int> {
+    fun convertManual(
+        manholes: List<Manhole>,
+        pipes: List<Pipe>,
+        zone: Int,
+        originEasting: Double,
+        originNorthing: Double
+    ): Pair<String, Int> {
         require(manholes.isNotEmpty()) { "لا توجد مناهيل للتصدير" }
+        require(zone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
+        require(originEasting in 100000.0..900000.0 && originNorthing in 0.0..10000000.0) {
+            "اضبط مرجع UTM للمشروع أولاً من زر UTM؛ لا يمكن تصدير الشبكة بإحداثيات صفرية."
+        }
+        // A manually placed manhole has local drawing coordinates and placeholder E/N.
+        // Derive its geographic position from the single project UTM origin instead.
+        val utmPositions = manholes.associate { mh ->
+            mh.id to if (mh.coordinatesKnown && mh.easting in 100000.0..900000.0 && mh.northing in 0.0..10000000.0) {
+                mh.easting to mh.northing
+            } else {
+                localToUtm(mh.point, originEasting, originNorthing)
+            }
+        }
         val placemarks = StringBuilder()
         manholes.forEach { mh ->
-            val geo = utmToWgs84(mh.easting, mh.northing, mh.altitude, zone)
+            val (east, north) = utmPositions.getValue(mh.id)
+            val geo = utmToWgs84(east, north, mh.altitude, zone)
             placemarks.append("<Placemark><name>${xmlEscape(mh.id)}</name><Point><coordinates>${fmt(geo.lon)},${fmt(geo.lat)},${fmt(geo.alt)}</coordinates></Point></Placemark>")
         }
         var exportedPipes = 0
@@ -2336,8 +2364,10 @@ private object DxfKmlImporter {
                 val startDistance = hypot((start.point.x - pipe.a.x).toDouble(), (start.point.y - pipe.a.y).toDouble())
                 val endDistance = hypot((end.point.x - pipe.b.x).toDouble(), (end.point.y - pipe.b.y).toDouble())
                 if (startDistance <= maxSnapPixels && endDistance <= maxSnapPixels) {
-                    val a = utmToWgs84(start.easting, start.northing, start.altitude, zone)
-                    val b = utmToWgs84(end.easting, end.northing, end.altitude, zone)
+                    val (startE, startN) = utmPositions.getValue(start.id)
+                    val (endE, endN) = utmPositions.getValue(end.id)
+                    val a = utmToWgs84(startE, startN, start.altitude, zone)
+                    val b = utmToWgs84(endE, endN, end.altitude, zone)
                     val name = xmlEscape("${pipe.layer} - Pipe ${index + 1}")
                     placemarks.append("<Placemark><name>$name</name><Style><LineStyle><color>ff00ffff</color><width>3</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>${fmt(a.lon)},${fmt(a.lat)},${fmt(a.alt)} ${fmt(b.lon)},${fmt(b.lat)},${fmt(b.alt)}</coordinates></LineString></Placemark>")
                     exportedPipes++
@@ -2345,7 +2375,7 @@ private object DxfKmlImporter {
             }
         }
         val kml = """<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ARKAN Manual Sewer Network - UTM 38N</name>$placemarks</Document></kml>"""
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ARKAN Manual Sewer Network - UTM Zone $zone</name>$placemarks</Document></kml>"""
         return kml to exportedPipes
     }
 
