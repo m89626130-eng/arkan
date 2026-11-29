@@ -40,3 +40,25 @@ Selecting an LSP file on Android does not execute AutoLISP. The sample LSP is in
 - Expand block expansion and support additional DXF entity types after reviewing real sample files.
 - Verify quantities and manhole labels against surveyed project data.
 - A successful APK build confirms packaging and compilation, not correctness for every DWG drawing.
+
+## ARKAN CAD PRO engineering modules — development tracker
+
+The following five workstreams are being completed in phases. A green APK build verifies compilation and packaging only; each module still needs field validation with real project files and surveyed values.
+
+| Module | Current code baseline | Remaining development / validation |
+|---|---|---|
+| 1. Sewer network | Manual manhole entry, GL/INV fields, depth/type classification, pipe placement and endpoint-to-manhole matching exist. | Verify junction/corner placement, network connectivity, invert propagation, duplicate IDs, and end-to-end calculations on a real sewer drawing. |
+| 2. Manhole schedule | On-screen schedule and CSV/XLSX/PDF reporting paths exist; rows include IDs, type, depth, GL/INV and coordinates. | Verify coordinate provenance, sorting/numbering, missing-value handling, full schedule export and totals against a sample project. |
+| 3. Pipe lengths and slopes | Length totals by layer and diameter exist; endpoint INV values can be matched to manholes. | Connect the segment slope/direction calculation to every pipe row and drawing label; validate diameter/layer mapping and arrow direction. |
+| 4. Earthworks, roads and buildings | Basic trench volume and manhole excavation estimates exist. | Integrate the new calculation engine into app screens/reports; add editable road layer dimensions and building element/rebar inputs; verify formulas against agreed measurement rules. |
+| 5. DWG/DXF/KML and coordinates | LibreDWG converters, DXF parsing and KML generation exist. | Validate representative DWG/DXF files, block references, drawing units, local-grid georeferencing, UTM zone/hemisphere and exported placement in AlpineQuest. |
+
+### Calculation engine added in this development branch
+
+`EngineeringCalculations.kt` adds reusable validated calculations for:
+- pipe segment slope and flow direction, plus length totals by layer and diameter;
+- trench excavation, pipe displacement, bedding and backfill above bedding;
+- road-layer area, compacted/loose volume and optional tonnage;
+- rectangular building-member concrete, formwork and reinforcement weight.
+
+These functions are a calculation foundation, not yet a completed user-facing module. The next integration phase must expose the inputs/results in the Android UI and connect them to reports. Building formwork formulas are simplified geometric estimates and must be checked against the project's measurement method before being used for payment quantities.
