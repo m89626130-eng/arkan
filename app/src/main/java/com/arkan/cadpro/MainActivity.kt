@@ -1,6 +1,7 @@
 package com.arkan.cadpro
 
 import android.net.Uri
+import android.widget.Toast
 import android.os.Bundle
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -667,7 +668,11 @@ private fun ArkanApp() {
     }
 
     val kmlSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri: Uri? ->
-        if (uri != null) try {
+        if (uri == null) {
+            status = "تم إلغاء اختيار مكان حفظ ملف KML؛ لم يُنشأ ملف."
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } else try {
+            status = "جارٍ إنشاء ملف KML وكتابته..."
             val selectedZone = utmZone.toIntOrNull() ?: 38
             require(selectedZone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
 
@@ -701,12 +706,20 @@ private fun ArkanApp() {
             }
             val outputBytes = outputKml.toByteArray(Charsets.UTF_8)
             require(outputBytes.isNotEmpty()) { "ملف KML الناتج حجمه صفر." }
-            val outputStream = requireNotNull(context.contentResolver.openOutputStream(uri)) {
+            val outputStream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
                 "تعذر فتح ملف الحفظ للكتابة."
             }
             outputStream.use { stream ->
                 stream.write(outputBytes)
                 stream.flush()
+            }
+            // Verify the bytes persisted by reading the selected document back.
+            val savedBytes = requireNotNull(context.contentResolver.openInputStream(uri)) {
+                "تمت الكتابة لكن تعذرت قراءة الملف للتحقق من حفظه."
+            }.use { input -> input.readBytes() }
+            require(savedBytes.isNotEmpty()) { "الملف المحفوظ حجمه صفر بايت." }
+            require(savedBytes.contentEquals(outputBytes)) {
+                "حجم الملف بعد الحفظ (${savedBytes.size} بايت) لا يطابق البيانات المجهزة (${outputBytes.size} بايت)."
             }
 
             status = when {
@@ -715,7 +728,12 @@ private fun ArkanApp() {
                     .let { message -> if (manualNetwork.second < pipes.size) "$message بعض الأنابيب لم تُصدّر لأن نهاياتها لا تتطابق مع مواقع المناهيل ضمن 3 أمتار." else message }
                 else -> "تم حفظ نقطة KML المرجعية (${outputBytes.size} bytes)."
             }
-        } catch (e: Exception) { status = "تعذر تصدير KML: ${e.message}" }
+            status += " | تم التحقق من الملف المحفوظ: ${savedBytes.size} بايت."
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            status = "تعذر تصدير KML: ${e.message ?: e.javaClass.simpleName}"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        }
     }
 
 
@@ -1994,7 +2012,7 @@ private fun ArkanApp() {
                 Text("أدخل إحداثيات WGS84 لنقطة مرجعية.")
             }
         }},
-        confirmButton={TextButton(onClick={showKmlDialog=false;kmlSaver.launch(if (importedKml != null || manholes.isNotEmpty()) "ARKAN_SEWER_NETWORK.kml" else "ARKAN_reference.kml")}) { Text("حفظ KML") }},
+        confirmButton={TextButton(onClick={showKmlDialog=false;status="تم طلب إنشاء ملف KML؛ اختر مجلد الحفظ من النافذة التالية.";Toast.makeText(context,status,Toast.LENGTH_SHORT).show();kmlSaver.launch(if (importedKml != null || manholes.isNotEmpty()) "ARKAN_SEWER_NETWORK.kml" else "ARKAN_reference.kml")}) { Text("حفظ KML") }},
         dismissButton={TextButton(onClick={showKmlDialog=false}) { Text("إلغاء") }}
     )
 }
