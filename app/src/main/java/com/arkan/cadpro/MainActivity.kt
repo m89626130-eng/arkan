@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.OutputStream
@@ -306,6 +308,8 @@ private fun ArkanApp() {
     var showKmlDialog by remember { mutableStateOf(false) }
     var showGeoDialog by remember { mutableStateOf(false) }
     var referenceEasting by remember { mutableStateOf("") }
+    val geoKeyboard = LocalSoftwareKeyboardController.current
+    val geoFocusManager = LocalFocusManager.current
     var referenceNorthing by remember { mutableStateOf("") }
     var utmZone by remember { mutableStateOf("38") }
     var dxfFileName by remember { mutableStateOf("لم يتم اختيار DXF") }
@@ -1964,7 +1968,7 @@ private fun ArkanApp() {
         onDismissRequest = { showGeoDialog = false },
         title = { Text("النقطة المرجعية UTM / Zone ${utmZone}N") },
         text = { Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()).imePadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text("حدد موقع نقطة أصل الرسم بإحداثيات WGS84 ليحسب التطبيق UTM Zone تلقائياً، أو أدخل Zone وEasting وNorthing يدوياً.")
@@ -1988,6 +1992,8 @@ private fun ArkanApp() {
             Text("تنبيه: إذا كان ملف DXF/DWG يحتوي UTM فقط، لا يمكن استنتاج الـ Zone من E/N وحدهما؛ أدخل موقعاً جغرافياً معروفاً أو اختر المنطقة يدوياً.")
         } },
         confirmButton = { Button(onClick = {
+            geoKeyboard?.hide()
+            geoFocusManager.clearFocus()
             val e0 = referenceEasting.trim().replace(',', '.').toDoubleOrNull()
             val n0 = referenceNorthing.trim().replace(',', '.').toDoubleOrNull()
             val zoneValue = utmZone.toIntOrNull()
@@ -2005,7 +2011,7 @@ private fun ArkanApp() {
                 status = "تم حفظ مرجع UTM Zone ${zoneValue} وتحديث إحداثيات المناهيل."
                 Toast.makeText(context, status, Toast.LENGTH_LONG).show()
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("حفظ المرجع") } },
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("حفظ المرجع") } },
         dismissButton = { TextButton(onClick = { showGeoDialog = false }) { Text("إلغاء") } }
     )
 
