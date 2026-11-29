@@ -264,6 +264,7 @@ private fun ArkanApp() {
     var showMeasureTools by remember { mutableStateOf(false) }
     var showDiameterTools by remember { mutableStateOf(false) }
     var showSewerNetworkTools by remember { mutableStateOf(false) }
+    var showEngineeringQuantities by remember { mutableStateOf(false) }
     var selectedCadTab by remember { mutableStateOf("DRAW") }
     var showSlopeDialog by remember { mutableStateOf(false) }
     var cadRedo by remember { mutableStateOf(listOf<CadEntity>()) }
@@ -713,6 +714,7 @@ private fun ArkanApp() {
             Spacer(Modifier.height(2.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CadPaletteButton("⚙", "SETTINGS", { showDisplaySettings = true })
+                CadPaletteButton("∑", "QUANTITIES", { showEngineeringQuantities = true })
                 CadPaletteButton("⌖", "UTM", { showGeoDialog = true })
                 CadPaletteButton("⇧", "OPEN DXF", { dxfPicker.launch(arrayOf("*/*")) })
                 CadPaletteButton("⇧", "OPEN DWG", { dwgPicker.launch(arrayOf("*/*")) })
@@ -1729,6 +1731,49 @@ private fun ArkanApp() {
             }
         },
         confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("إغلاق") } }
+    )
+
+
+    if (showEngineeringQuantities) AlertDialog(
+        onDismissRequest = { showEngineeringQuantities = false },
+        title = { Text("الحسابات الهندسية / ENGINEERING QUANTITIES") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("حسابات الأنابيب الموجودة في الرسم", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                val pipeRows = pipes.map { p ->
+                    val a = nearestManhole(p.a, manholes)
+                    val b = nearestManhole(p.b, manholes)
+                    val len = hypot((p.b.x-p.a.x).toDouble(), (p.b.y-p.a.y).toDouble()) / PX_PER_METER
+                    EngineeringCalculations.PipeInput(
+                        layer = p.layer,
+                        diameterMm = Regex("\\d+").find(p.layer)?.value?.toIntOrNull() ?: 0,
+                        lengthM = len,
+                        startInvertM = a?.invertLevel,
+                        endInvertM = b?.invertLevel
+                    )
+                }.filter { it.diameterMm > 0 && it.lengthM > 0.0 }
+                val pipeSummary = runCatching { EngineeringCalculations.calculatePipes(pipeRows) }.getOrNull()
+                Text("إجمالي أطوال الأنابيب: %.2f م".format(Locale.US, pipeSummary?.totalLengthM ?: 0.0))
+                pipeSummary?.lengthByLayerM?.toSortedMap()?.forEach { (layer, length) ->
+                    Text("$layer : %.2f م".format(Locale.US, length))
+                }
+                pipeSummary?.segments?.forEachIndexed { index, row ->
+                    Text("مقطع ${index+1} | ${row.diameterMm} مم | الميل: ${row.slopePercent?.let { "%.3f%%".format(Locale.US,it) } ?: "أدخل INV للطرفين"} | الاتجاه: ${row.flowDirection ?: "-"}")
+                }
+                Divider()
+                Text("كميات الحفر والردم", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("الحجم التقديري للخندق الحالي: %.2f م³".format(Locale.US, trenchVolume))
+                Text("حجوم حفر المناهيل: %.2f م³".format(Locale.US, totalExcavation))
+                Divider()
+                Text("طبقات الطرق وحسابات البنايات", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("محرك حساب طبقات الطرق والخرسانة والقوالب وحديد التسليح أُضيف كأساس حسابي؛ يلزم ربط مدخلاته التفصيلية بواجهة مستقلة قبل اعتماد النتائج.")
+                Text("ملاحظة: القيم تقديرية وتعتمد على صحة الوحدات والأبعاد والمناسيب المدخلة.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { showEngineeringQuantities = false }) { Text("إغلاق") } }
     )
 
     if (showDisplaySettings) AlertDialog(
