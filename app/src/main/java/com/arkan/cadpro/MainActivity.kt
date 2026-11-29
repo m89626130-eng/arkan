@@ -1215,7 +1215,15 @@ private fun ArkanApp() {
                         }
                     }
                 })
-            }.graphicsLayer { scaleX = viewZoom; scaleY = viewZoom; translationX = viewPanX; translationY = viewPanY }) {
+            }.graphicsLayer {
+                // Keep the zoom pivot at the canvas origin so touch-to-world inversion
+                // (screen - pan) / zoom matches the exact drawing transform.
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                scaleX = viewZoom
+                scaleY = viewZoom
+                translationX = viewPanX
+                translationY = viewPanY
+            }) {
                 // Plain black CAD workspace: grid removed; drawing is allowed anywhere on the canvas.
                 if (importedPaths.isNotEmpty() || importedManholes.isNotEmpty()) {
                     val bounds = importedBounds
