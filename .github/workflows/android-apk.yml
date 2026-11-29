@@ -101,3 +101,5 @@ jobs:
           path: app/build/outputs/apk/debug/ARKAN-CAD-PRO.apk
           if-no-files-found: error
           retention-days: 7
+
+# Trigger build for the latest reviewed ARKAN CAD PRO updates.
