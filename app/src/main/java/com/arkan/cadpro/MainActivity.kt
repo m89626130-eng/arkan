@@ -307,6 +307,7 @@ private fun ArkanApp() {
     var showClearConfirm by remember { mutableStateOf(false) }
     var showKmlDialog by remember { mutableStateOf(false) }
     var showGeoDialog by remember { mutableStateOf(false) }
+    var referenceDrawingPoint by remember { mutableStateOf<Offset?>(null) }
     var referenceEasting by remember { mutableStateOf("") }
     val geoKeyboard = LocalSoftwareKeyboardController.current
     val geoFocusManager = LocalFocusManager.current
@@ -840,6 +841,12 @@ private fun ArkanApp() {
                             else "X: %.3f m | Y: %.3f m".format(Locale.US,x,y)
                     }
                     when {
+                        mode == "REFERENCE_POINT" -> {
+                            referenceDrawingPoint = tap
+                            mode = "SELECT"
+                            showGeoDialog = true
+                            status = "تم تحديد نقطة الرسم. أدخل إحداثياتها Easting وNorthing ثم اضغط حفظ المرجع."
+                        }
                         mode == "MEASURE_DISTANCE" -> {
                             if (measureDraft.isEmpty()) { measureDraft = listOf(tap); status = "حدد نقطة النهاية لقياس DISTANCE." }
                             else {
@@ -1971,7 +1978,13 @@ private fun ArkanApp() {
             modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()).imePadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("حدد موقع نقطة أصل الرسم بإحداثيات WGS84 ليحسب التطبيق UTM Zone تلقائياً، أو أدخل Zone وEasting وNorthing يدوياً.")
+            Text("اختر نقطة معلومة من الرسم أولاً، ثم أدخل إحداثياتها UTM. ستُستخدم هذه النقطة لمطابقة الرسم مع موقعه الحقيقي على الخريطة.")
+            OutlinedButton(onClick = {
+                showGeoDialog = false
+                mode = "REFERENCE_POINT"
+                status = "المس النقطة المعلومة في الرسم لتكون نقطة المرجع UTM."
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (referenceDrawingPoint == null) "اختيار نقطة المرجع من الرسم" else "إعادة تحديد نقطة المرجع من الرسم") }
+            Text(if (referenceDrawingPoint == null) "لم يتم اختيار نقطة من الرسم بعد." else "تم اختيار نقطة مرجعية من الرسم.")
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Longitude (خط الطول)") }, singleLine = true)
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Latitude (خط العرض)") }, singleLine = true)
             Button(onClick = {
@@ -2003,8 +2016,10 @@ private fun ArkanApp() {
             } else {
                 referenceEasting = String.format(Locale.US, "%.3f", e0)
                 referenceNorthing = String.format(Locale.US, "%.3f", n0)
+                val drawingOrigin = referenceDrawingPoint ?: Offset.Zero
                 manholes = manholes.map { mh ->
-                    val (e, n) = localToUtm(mh.point, e0, n0)
+                    val relativePoint = mh.point - drawingOrigin
+                    val (e, n) = localToUtm(relativePoint, e0, n0)
                     mh.copy(easting = e, northing = n, coordinatesKnown = true)
                 }
                 showGeoDialog = false
