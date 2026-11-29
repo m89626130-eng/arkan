@@ -1611,7 +1611,7 @@ private fun ArkanApp() {
                     OutlinedTextField(cadScaleFactor, { cadScaleFactor = it }, label = { Text("SCALE") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
             }
-            if (selectedCadTab == "ANNOTATION" || (selectedCadTab == "DRAW" && mode == "TEXT")) {
+            if (selectedCadTab == "DRAW" && mode == "TEXT") {
                 OutlinedTextField(cadTextValue, { cadTextValue = it }, label = { Text("TEXT CONTENT") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             }
             if (selectedCadTab == "COLOR") {
@@ -1648,7 +1648,6 @@ private fun ArkanApp() {
                     "MEASURE" -> listOf("DISTANCE" to "↔", "AREA" to "▱", "ARC LENGTH" to "⌒", "ID POINT" to "⌖")
                     "DIMENSION" -> listOf("ALIGNED" to "↗", "LINEAR" to "↔", "ANGULAR" to "∠")
                     "DIAMETER" -> listOf("RADIUS" to "R", "DIAMETER" to "Ø", "ARC LENGTH" to "⌒")
-                    "ANNOTATION" -> listOf("TEXT" to "T", "DIMENSION" to "↔")
                     "SEWER NETWORK" -> listOf("PIPE" to "━", "MANHOLE" to "◉", "DIAMETER" to "Ø", "SLOPE" to "%")
                     "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎", "DXF" to "⌘", "DWG" to "▧")
                     else -> emptyList()
@@ -1711,11 +1710,6 @@ private fun ArkanApp() {
                                 cadDraft = emptyList()
                                 status = "حدد العناصر أو النقاط لتنفيذ " + tool
                             }
-                            "ANNOTATION" -> {
-                                mode = if (tool == "DIMENSION") "DIMENSION" else "TEXT"
-                                cadDraft = emptyList()
-                                status = if (tool == "TEXT") "اكتب النص ثم المس مكان وضعه." else "حدد نقطتي بداية ونهاية البعد."
-                            }
                             "EXPORT" -> when (tool) {
                                 "CSV" -> csvSaver.launch("ARKAN_Quantity_Report.csv")
                                 "PDF" -> pdfSaver.launch("ARKAN_Report.pdf")
@@ -1773,7 +1767,6 @@ private fun ArkanApp() {
                     Triple("MEASURE", "↔", "MEASURE"),
                     Triple("DIMENSION", "↗", "DIMENSION"),
                     Triple("DIAMETER", "Ø", "DIAMETER"),
-                    Triple("ANNOTATION", "T", "ANNOTATION"),
                     Triple("SEWER NETWORK", "◎", "SEWER"),
                     Triple("EXPORT", "⇧", "التصدير")
                 ).forEach { (tab, icon, title) ->
