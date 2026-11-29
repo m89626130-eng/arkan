@@ -1963,7 +1963,10 @@ private fun ArkanApp() {
     if (showGeoDialog) AlertDialog(
         onDismissRequest = { showGeoDialog = false },
         title = { Text("النقطة المرجعية UTM / Zone ${utmZone}N") },
-        text = { Column {
+        text = { Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text("حدد موقع نقطة أصل الرسم بإحداثيات WGS84 ليحسب التطبيق UTM Zone تلقائياً، أو أدخل Zone وEasting وNorthing يدوياً.")
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Longitude (خط الطول)") }, singleLine = true)
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Latitude (خط العرض)") }, singleLine = true)
@@ -1984,20 +1987,25 @@ private fun ArkanApp() {
             OutlinedTextField(referenceNorthing, { referenceNorthing = it }, label = { Text("Northing (N) بالمتر") }, singleLine = true)
             Text("تنبيه: إذا كان ملف DXF/DWG يحتوي UTM فقط، لا يمكن استنتاج الـ Zone من E/N وحدهما؛ أدخل موقعاً جغرافياً معروفاً أو اختر المنطقة يدوياً.")
         } },
-        confirmButton = { TextButton(onClick = {
-            val e0 = referenceEasting.toDoubleOrNull()
-            val n0 = referenceNorthing.toDoubleOrNull()
-            if (e0 == null || n0 == null || e0 !in 100000.0..900000.0 || n0 !in 0.0..10000000.0 || (utmZone.toIntOrNull() ?: 0) !in 1..60) {
-                status = "أدخل إحداثيات UTM صحيحة."
+        confirmButton = { Button(onClick = {
+            val e0 = referenceEasting.trim().replace(',', '.').toDoubleOrNull()
+            val n0 = referenceNorthing.trim().replace(',', '.').toDoubleOrNull()
+            val zoneValue = utmZone.toIntOrNull()
+            if (e0 == null || n0 == null || e0 !in 100000.0..900000.0 || n0 !in 0.0..10000000.0 || zoneValue !in 1..60) {
+                status = "إحداثيات غير صحيحة. تحقق من E وN وUTM Zone (1–60)."
+                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
             } else {
+                referenceEasting = String.format(Locale.US, "%.3f", e0)
+                referenceNorthing = String.format(Locale.US, "%.3f", n0)
                 manholes = manholes.map { mh ->
                     val (e, n) = localToUtm(mh.point, e0, n0)
                     mh.copy(easting = e, northing = n, coordinatesKnown = true)
                 }
                 showGeoDialog = false
-                status = "تم ضبط مرجع UTM Zone ${utmZone}N وتحديث إحداثيات المناهيل."
+                status = "تم حفظ مرجع UTM Zone ${zoneValue} وتحديث إحداثيات المناهيل."
+                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
             }
-        }) { Text("حفظ المرجع") } },
+        }, modifier = Modifier.fillMaxWidth()) { Text("حفظ المرجع") } },
         dismissButton = { TextButton(onClick = { showGeoDialog = false }) { Text("إلغاء") } }
     )
 
