@@ -292,7 +292,7 @@ private fun ArkanApp() {
     var measureDeltaY by remember { mutableStateOf(0.0) }
     var showMeasurePanel by remember { mutableStateOf(false) }
     var manholes by remember { mutableStateOf(listOf<Manhole>()) }
-    var mode by remember { mutableStateOf("PIPE") }
+    var mode by remember { mutableStateOf("SELECT") }
     var pipeStart by remember { mutableStateOf<Offset?>(null) }
     var pipeLayer by remember { mutableStateOf("PIPE-250") }
     var targetSlopePercent by remember { mutableStateOf("0.50") }
@@ -856,7 +856,7 @@ private fun ArkanApp() {
                                     cadRedo = emptyList()
                                 }
                                 status = result
-                                measureDraft = emptyList(); mode = "PIPE"
+                                measureDraft = emptyList(); mode = "SELECT"
                             }
                         }
                         mode == "MEASURE_AREA" -> {
