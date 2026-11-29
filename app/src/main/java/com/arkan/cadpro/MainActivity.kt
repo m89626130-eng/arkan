@@ -271,6 +271,7 @@ private fun ArkanApp() {
     var showSlopeDialog by remember { mutableStateOf(false) }
     var cadRedo by remember { mutableStateOf(listOf<CadEntity>()) }
     var cadEditSelection by remember { mutableStateOf<Int?>(null) }
+    var selectedCadEntity by remember { mutableStateOf<Int?>(null) }
     var viewZoom by remember { mutableStateOf(1f) }
     var viewPanX by remember { mutableStateOf(0f) }
     var viewPanY by remember { mutableStateOf(0f) }
@@ -958,6 +959,13 @@ private fun ArkanApp() {
                                 status = "تم وضع النص على الرسم."
                             }
                         }
+                        mode == "SELECT" -> {
+                            val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap, cadEntities[it]) }
+                                ?.takeIf { cadEntityDistance(tap, cadEntities[it]) <= 28f }
+                            selectedCadEntity = hit
+                            status = if (hit != null) "تم تحديد ${cadEntities[hit].type}. اضغط DELETE للحذف أو المس مكاناً فارغاً لإلغاء التحديد."
+                                else "تم إلغاء تحديد العنصر."
+                        }
                         mode == "DELETE" -> {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit != null && cadEntityDistance(tap,cadEntities[hit]) <= 28f) {
@@ -1497,6 +1505,53 @@ private fun ArkanApp() {
                 }
             }
             Box(Modifier.fillMaxSize()) {
+                // Contextual selection and in-progress drawing controls are visible only when relevant.
+                if (mode == "SELECT" && selectedCadEntity != null && cadEntities.getOrNull(selectedCadEntity!!) != null) {
+                    Surface(
+                        color = Color(0xFFB3261E), contentColor = Color.White,
+                        shape = RoundedCornerShape(10.dp), shadowElevation = 8.dp,
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp)
+                            .clickable {
+                                val index = selectedCadEntity
+                                if (index != null && cadEntities.getOrNull(index) != null) {
+                                    cadRedo = cadRedo + cadEntities[index]
+                                    cadEntities = cadEntities.filterIndexed { i, _ -> i != index }
+                                    selectedCadEntity = null
+                                    status = "تم حذف العنصر المحدد فقط."
+                                }
+                            }
+                    ) { Text("🗑 DELETE", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 15.sp) }
+                }
+                if (cadDraft.isNotEmpty() && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE", "ARC")) {
+                    Row(
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFF16834A), contentColor = Color.White,
+                            shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp,
+                            modifier = Modifier.clickable {
+                                val required = if (mode == "ARC") 3 else 2
+                                if (cadDraft.size >= required) {
+                                    finishPendingCadDraft()
+                                    mode = "SELECT"
+                                    selectedCadEntity = cadEntities.lastIndex.takeIf { cadEntities.isNotEmpty() }
+                                    status = "تم إنهاء الرسم وحفظه."
+                                } else status = "أكمل تحديد ${required - cadDraft.size} نقطة قبل إنهاء الرسم."
+                            }
+                        ) { Text("✓ إنهاء", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp) }
+                        Surface(
+                            color = Color(0xFFB3261E), contentColor = Color.White,
+                            shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp,
+                            modifier = Modifier.clickable {
+                                cadDraft = emptyList()
+                                mode = "SELECT"
+                                pipeStart = null
+                                status = "تم إلغاء الرسم الجاري دون حذف الرسومات السابقة."
+                            }
+                        ) { Text("✕ إلغاء", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp) }
+                    }
+                }
                 // Measurement feedback remains over the CAD viewport, not on a separate page.
                 if (showMeasurePanel && measureLastResult.isNotBlank()) {
                     Surface(
@@ -1674,6 +1729,7 @@ private fun ArkanApp() {
                                     cadDraft = emptyList()
                                 }
                                 mode = tool
+                                selectedCadEntity = null
                                 pipeStart = null
                                 status = if (mode == "POLYLINE" && cadDraft.size >= 2) status else "أداة " + tool + ": حدد نقاط الرسم."
                             }
