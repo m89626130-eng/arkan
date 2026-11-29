@@ -807,12 +807,19 @@ private fun ArkanApp() {
             val latestViewTransform by rememberUpdatedState(Triple(viewZoom, viewPanX, viewPanY))
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 240.dp).clipToBounds()) {
             Canvas(Modifier.fillMaxSize().background(if (whiteCanvas) Color.White else Color.Black).pointerInput(Unit) { detectTransformGestures { centroid, pan, zoomChange, _ ->
-                val oldZoom = viewZoom
+                // Read the latest transform on every gesture update. pointerInput(Unit) keeps
+                // this coroutine alive, so directly reading viewZoom/viewPan here would use
+                // the values captured when the handler was first created.
+                val currentTransform = latestViewTransform
+                val oldZoom = currentTransform.first.coerceAtLeast(0.0001f)
+                val oldPanX = currentTransform.second
+                val oldPanY = currentTransform.third
                 val newZoom = (oldZoom * zoomChange).coerceIn(0.05f, 100f)
                 val zoomRatio = newZoom / oldZoom
                 // Pointer input is outside graphicsLayer, so centroid/pan are viewport pixels.
-                viewPanX = centroid.x - (centroid.x - viewPanX) * zoomRatio + pan.x
-                viewPanY = centroid.y - (centroid.y - viewPanY) * zoomRatio + pan.y
+                // Keep the point under the pinch centroid stationary while applying the pan.
+                viewPanX = centroid.x - (centroid.x - oldPanX) * zoomRatio + pan.x
+                viewPanY = centroid.y - (centroid.y - oldPanY) * zoomRatio + pan.y
                 viewZoom = newZoom
             } }.pointerInput(mode, pendingManhole, pipeLayer, targetSlopePercent, referenceEasting, referenceNorthing, currentCadLayer, cadColorValue) {
                 detectTapGestures(onDoubleTap = {
