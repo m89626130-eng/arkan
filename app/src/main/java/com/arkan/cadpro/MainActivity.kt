@@ -308,6 +308,10 @@ private fun ArkanApp() {
     var showKmlDialog by remember { mutableStateOf(false) }
     var showGeoDialog by remember { mutableStateOf(false) }
     var referenceDrawingPoint by remember { mutableStateOf<Offset?>(null) }
+    var referenceDrawingPoint2 by remember { mutableStateOf<Offset?>(null) }
+    var referenceEasting2 by remember { mutableStateOf("") }
+    var referenceNorthing2 by remember { mutableStateOf("") }
+    var referenceCalibrationStep by remember { mutableIntStateOf(1) }
     var referenceEasting by remember { mutableStateOf("") }
     val geoKeyboard = LocalSoftwareKeyboardController.current
     val geoFocusManager = LocalFocusManager.current
@@ -841,11 +845,20 @@ private fun ArkanApp() {
                             else "X: %.3f m | Y: %.3f m".format(Locale.US,x,y)
                     }
                     when {
-                        mode == "REFERENCE_POINT" -> {
-                            referenceDrawingPoint = tap
-                            mode = "SELECT"
-                            showGeoDialog = true
-                            status = "تم تحديد نقطة الرسم. أدخل إحداثياتها Easting وNorthing ثم اضغط حفظ المرجع."
+                        mode == "REFERENCE_POINT" || mode == "REFERENCE_POINT_2" -> {
+                            if (mode == "REFERENCE_POINT") {
+                                referenceDrawingPoint = tap
+                                referenceCalibrationStep = 1
+                                mode = "SELECT"
+                                showGeoDialog = true
+                                status = "تم تحديد المنهولة الأولى. أدخل إحداثياتها UTM ثم انتقل لتحديد المنهولة الثانية."
+                            } else {
+                                referenceDrawingPoint2 = tap
+                                referenceCalibrationStep = 2
+                                mode = "SELECT"
+                                showGeoDialog = true
+                                status = "تم تحديد المنهولة الثانية. أدخل إحداثياتها UTM ثم احفظ المرجع."
+                            }
                         }
                         mode == "MEASURE_DISTANCE" -> {
                             if (measureDraft.isEmpty()) { measureDraft = listOf(tap); status = "حدد نقطة النهاية لقياس DISTANCE." }
@@ -1978,13 +1991,14 @@ private fun ArkanApp() {
             modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()).imePadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("اختر نقطة معلومة من الرسم أولاً، ثم أدخل إحداثياتها UTM. ستُستخدم هذه النقطة لمطابقة الرسم مع موقعه الحقيقي على الخريطة.")
+            Text("حدد مركز المنهولة الأولى وأدخل إحداثياتها، ثم حدد مركز المنهولة الثانية وأدخل إحداثياتها. سيحسب البرنامج الاتجاه والمقياس وبقية الإحداثيات تلقائياً.")
             OutlinedButton(onClick = {
                 showGeoDialog = false
-                mode = "REFERENCE_POINT"
-                status = "المس النقطة المعلومة في الرسم لتكون نقطة المرجع UTM."
-            }, modifier = Modifier.fillMaxWidth()) { Text(if (referenceDrawingPoint == null) "اختيار نقطة المرجع من الرسم" else "إعادة تحديد نقطة المرجع من الرسم") }
-            Text(if (referenceDrawingPoint == null) "لم يتم اختيار نقطة من الرسم بعد." else "تم اختيار نقطة مرجعية من الرسم.")
+                mode = if (referenceCalibrationStep == 2) "REFERENCE_POINT_2" else "REFERENCE_POINT"
+                status = if (referenceCalibrationStep == 2) "المس مركز المنهولة الثانية في الرسم." else "المس مركز المنهولة الأولى في الرسم."
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (referenceCalibrationStep == 2) "تحديد المنهولة الثانية من الرسم" else "تحديد المنهولة الأولى من الرسم") }
+            Text("المنهولة الأولى: ${if (referenceDrawingPoint == null) "لم تحدد" else "تم تحديدها"}")
+            Text("المنهولة الثانية: ${if (referenceDrawingPoint2 == null) "لم تحدد" else "تم تحديدها"}")
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Longitude (خط الطول)") }, singleLine = true)
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Latitude (خط العرض)") }, singleLine = true)
             Button(onClick = {
@@ -2000,33 +2014,72 @@ private fun ArkanApp() {
                 } catch (e: Exception) { status = e.message ?: "تعذر تحديد المنطقة." }
             }, modifier = Modifier.fillMaxWidth()) { Text("تحديد Zone تلقائياً وحساب E/N") }
             OutlinedTextField(utmZone, { utmZone = it.filter(Char::isDigit).take(2) }, label = { Text("UTM Zone (1–60)") }, singleLine = true)
-            OutlinedTextField(referenceEasting, { referenceEasting = it }, label = { Text("Easting (E) بالمتر") }, singleLine = true)
-            OutlinedTextField(referenceNorthing, { referenceNorthing = it }, label = { Text("Northing (N) بالمتر") }, singleLine = true)
+            if (referenceCalibrationStep == 1) {
+                OutlinedTextField(referenceEasting, { referenceEasting = it }, label = { Text("المنهولة الأولى - Easting (E)") }, singleLine = true)
+                OutlinedTextField(referenceNorthing, { referenceNorthing = it }, label = { Text("المنهولة الأولى - Northing (N)") }, singleLine = true)
+            } else {
+                OutlinedTextField(referenceEasting2, { referenceEasting2 = it }, label = { Text("المنهولة الثانية - Easting (E)") }, singleLine = true)
+                OutlinedTextField(referenceNorthing2, { referenceNorthing2 = it }, label = { Text("المنهولة الثانية - Northing (N)") }, singleLine = true)
+            }
             Text("تنبيه: إذا كان ملف DXF/DWG يحتوي UTM فقط، لا يمكن استنتاج الـ Zone من E/N وحدهما؛ أدخل موقعاً جغرافياً معروفاً أو اختر المنطقة يدوياً.")
         } },
         confirmButton = { Button(onClick = {
             geoKeyboard?.hide()
             geoFocusManager.clearFocus()
-            val e0 = referenceEasting.trim().replace(',', '.').toDoubleOrNull()
-            val n0 = referenceNorthing.trim().replace(',', '.').toDoubleOrNull()
             val zoneValue = utmZone.toIntOrNull()
-            if (e0 == null || n0 == null || e0 !in 100000.0..900000.0 || n0 !in 0.0..10000000.0 || zoneValue !in 1..60) {
-                status = "إحداثيات غير صحيحة. تحقق من E وN وUTM Zone (1–60)."
+            val e1 = referenceEasting.trim().replace(',', '.').toDoubleOrNull()
+            val n1 = referenceNorthing.trim().replace(',', '.').toDoubleOrNull()
+            if (zoneValue !in 1..60) {
+                status = "رقم UTM Zone غير صحيح (1–60)."
                 Toast.makeText(context, status, Toast.LENGTH_LONG).show()
-            } else {
-                referenceEasting = String.format(Locale.US, "%.3f", e0)
-                referenceNorthing = String.format(Locale.US, "%.3f", n0)
-                val drawingOrigin = referenceDrawingPoint ?: Offset.Zero
-                manholes = manholes.map { mh ->
-                    val relativePoint = mh.point - drawingOrigin
-                    val (e, n) = localToUtm(relativePoint, e0, n0)
-                    mh.copy(easting = e, northing = n, coordinatesKnown = true)
+            } else if (referenceCalibrationStep == 1) {
+                if (referenceDrawingPoint == null || e1 == null || n1 == null || e1 !in 100000.0..900000.0 || n1 !in 0.0..10000000.0) {
+                    status = "حدد المنهولة الأولى وأدخل إحداثيات E/N صحيحة."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                } else {
+                    referenceEasting = String.format(Locale.US, "%.3f", e1)
+                    referenceNorthing = String.format(Locale.US, "%.3f", n1)
+                    referenceCalibrationStep = 2
+                    showGeoDialog = false
+                    mode = "REFERENCE_POINT_2"
+                    status = "تم حفظ إحداثيات المنهولة الأولى. الآن المس مركز المنهولة الثانية في الرسم."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
-                showGeoDialog = false
-                status = "تم حفظ مرجع UTM Zone ${zoneValue} وتحديث إحداثيات المناهيل."
-                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+            } else {
+                val e2 = referenceEasting2.trim().replace(',', '.').toDoubleOrNull()
+                val n2 = referenceNorthing2.trim().replace(',', '.').toDoubleOrNull()
+                val p1 = referenceDrawingPoint
+                val p2 = referenceDrawingPoint2
+                if (p1 == null || p2 == null || e1 == null || n1 == null || e2 == null || n2 == null ||
+                    e2 !in 100000.0..900000.0 || n2 !in 0.0..10000000.0 ||
+                    hypot((p2.x-p1.x).toDouble(), (p2.y-p1.y).toDouble()) < 1.0 ||
+                    hypot(e2-e1, n2-n1) < 0.01) {
+                    status = "تحقق من تحديد المنهولتين وإدخال إحداثياتهما؛ يجب أن تكون النقطتان مختلفتين."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                } else {
+                    val dx = (p2.x-p1.x).toDouble()
+                    val dy = (p2.y-p1.y).toDouble()
+                    val de = e2-e1
+                    val dn = n2-n1
+                    val denom = dx*dx + dy*dy
+                    val a = (dx*de + dy*dn) / denom
+                    val b = (dy*de - dx*dn) / denom
+                    manholes = manholes.map { mh ->
+                        val rx = (mh.point.x-p1.x).toDouble()
+                        val ry = (mh.point.y-p1.y).toDouble()
+                        mh.copy(easting = e1 + a*rx - b*ry, northing = n1 + b*rx + a*ry, coordinatesKnown = true)
+                    }
+                    referenceEasting = String.format(Locale.US, "%.3f", e1)
+                    referenceNorthing = String.format(Locale.US, "%.3f", n1)
+                    referenceEasting2 = String.format(Locale.US, "%.3f", e2)
+                    referenceNorthing2 = String.format(Locale.US, "%.3f", n2)
+                    showGeoDialog = false
+                    referenceCalibrationStep = 1
+                    status = "تمت معايرة الرسم من نقطتين UTM وتحديث إحداثيات جميع المناهيل."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                }
             }
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("حفظ المرجع") } },
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (referenceCalibrationStep == 1) "حفظ الأولى والمتابعة" else "حفظ النقطتين ومعايرة الرسم") } },
         dismissButton = { TextButton(onClick = { showGeoDialog = false }) { Text("إلغاء") } }
     )
 
