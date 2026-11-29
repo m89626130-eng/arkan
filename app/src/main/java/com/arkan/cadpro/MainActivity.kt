@@ -1436,13 +1436,63 @@ private fun ArkanApp() {
                 }
                 pipeStart?.let { drawCircle(Color.Yellow,8f,it) }
                 manholes.forEach { mh ->
+                    // Align rectangular manholes with the direction of the connected straight pipe.
+                    val connectedPipe = pipes.minByOrNull { pipe ->
+                        minOf(
+                            hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()),
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        )
+                    }?.takeIf { pipe ->
+                        minOf(
+                            hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()),
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        ) <= 3.0 * PX_PER_METER
+                    }
+                    val pipeAngle = connectedPipe?.let { pipe ->
+                        val aNear = hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()) <=
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        val far = if (aNear) pipe.b else pipe.a
+                        Math.toDegrees(atan2((far.y - mh.point.y).toDouble(), (far.x - mh.point.x).toDouble())).toFloat() + 90f
+                    } ?: 0f
                     if (mh.isCircular) {
                         val radius = (0.7318 * PX_PER_METER / 2).toFloat()
                         drawCircle(Color(0xFFFFC857), radius, mh.point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
                     } else {
                         val halfWidth = (0.70 * PX_PER_METER / 2).toFloat()
                         val halfLength = (1.10 * PX_PER_METER / 2).toFloat()
-                        drawRect(Color(0xFFFFC857), Offset(mh.point.x-halfWidth,mh.point.y-halfLength), androidx.compose.ui.geometry.Size(halfWidth*2,halfLength*2), style=androidx.compose.ui.graphics.drawscope.Stroke(width=3f))
+                        val canvas = drawContext.canvas.nativeCanvas
+                        val symbolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.rgb(255, 200, 87)
+                            style = Paint.Style.STROKE
+                            strokeWidth = 3f
+                        }
+                        canvas.save()
+                        canvas.rotate(pipeAngle, mh.point.x, mh.point.y)
+                        canvas.drawRect(
+                            mh.point.x - halfWidth, mh.point.y - halfLength,
+                            mh.point.x + halfWidth, mh.point.y + halfLength,
+                            symbolPaint
+                        )
+                        canvas.restore()
+                    }
+                    // Keep labels horizontal and stacked above the manhole symbol.
+                    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = 19f
+                        textAlign = Paint.Align.CENTER
+                        style = Paint.Style.FILL
+                        setShadowLayer(3f, 1f, 1f, android.graphics.Color.BLACK)
+                    }
+                    val labelX = mh.point.x
+                    val topY = mh.point.y - (if (mh.isCircular) 18f else 30f)
+                    val labels = listOf(
+                        mh.id,
+                        "GL: ${mh.groundLevel?.let { String.format(Locale.US, "%.2f", it) } ?: "-"} m",
+                        "INV: ${mh.invertLevel?.let { String.format(Locale.US, "%.2f", it) } ?: "-"} m",
+                        "TYPE: ${mh.type}"
+                    )
+                    labels.forEachIndexed { index, label ->
+                        drawContext.canvas.nativeCanvas.drawText(label, labelX, topY - (labels.size - 1 - index) * 21f, labelPaint)
                     }
                 }
             }
