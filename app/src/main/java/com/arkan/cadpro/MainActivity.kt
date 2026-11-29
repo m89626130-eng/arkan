@@ -191,7 +191,7 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
         ),
         border = androidx.compose.foundation.BorderStroke(
             if (selected) 1.5.dp else 0.dp,
-            if (selected) Color(0xFFE7A0C1) else Color.Transparent
+            if (selected) Color(0xFFF2C51A) else Color.Transparent
         )
     ) {
         Column(
@@ -202,22 +202,22 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
             Box(
                 modifier = Modifier.size(40.dp)
                     .background(
-                        if (selected) Color(0xFF8A3658) else Color(0xFF43172B),
+                        if (selected) Color(0xFFF2C51A) else Color(0xFF0B3435),
                         androidx.compose.foundation.shape.CircleShape
                     )
                     .then(
                         Modifier.border(
                             1.5.dp,
-                            if (selected) Color(0xFFFFD8E9) else Color(0xFFB66A89),
+                            if (selected) Color(0xFFFFDF70) else Color(0xFF9B8436),
                             androidx.compose.foundation.shape.CircleShape
                         )
                     ),
                 contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Text(icon, color = Color(0xFFFFD8E9), fontSize = 19.sp, lineHeight = 21.sp)
+                Text(icon, color = Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(2.dp))
-            Text(label, color = Color(0xFFF0D9E4), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+            Text(label, color = Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -231,11 +231,11 @@ private fun ZoomCircleButton(symbol: String, onClick: () -> Unit) {
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = Color.Transparent,
-            contentColor = Color(0xFFE7A0C1)
+            contentColor = Color(0xFFF2C51A)
         ),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8A4562))
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB08D22))
     ) {
-        Text(symbol, fontSize = 19.sp, lineHeight = 20.sp, color = Color(0xFFE7A0C1))
+        Text(symbol, fontSize = 19.sp, lineHeight = 20.sp, color = Color(0xFFF2C51A))
     }
 }
 
@@ -685,16 +685,16 @@ private fun ArkanApp() {
     }
 
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFE7A0C1), secondary = Color(0xFFB86A88), background = Color(0xFF08172B), surface = Color(0xFF351323))) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFF2C51A), secondary = Color(0xFFE0B82B), background = Color(0xFF17212B), surface = Color(0xFF092B2D))) {
 
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF08172B))
+            Modifier.fillMaxSize().background(Color(0xFF17212B))
                 .statusBarsPadding().navigationBarsPadding().padding(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("ARKAN CAD PRO", color = Color(0xFFE8C4D5), fontSize = 17.sp)
-                    Text("CAD WORKSPACE", color = Color(0xFFD2AFC0), fontSize = 8.sp)
+                    Text("ARKAN CAD PRO", color = Color(0xFFD8E5E0), fontSize = 17.sp)
+                    Text("CAD WORKSPACE", color = Color(0xFF9BAEAA), fontSize = 8.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     CadPaletteButton("↶", "UNDO", {
