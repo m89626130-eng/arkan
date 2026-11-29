@@ -670,7 +670,13 @@ private fun ArkanApp() {
         if (uri != null) try {
             val selectedZone = utmZone.toIntOrNull() ?: 38
             require(selectedZone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
-            val convertedImportedKml = importedDxfRaw?.let { DxfKmlImporter.convert(it, selectedZone).kml } ?: importedKml
+
+            // Ignore stale/empty imported KML so a blank import cannot mask the live drawing.
+            val importedCandidate = importedDxfRaw?.let { DxfKmlImporter.convert(it, selectedZone).kml } ?: importedKml
+            val convertedImportedKml = importedCandidate?.takeIf {
+                it.isNotBlank() && it.contains("<Placemark", ignoreCase = true)
+            }
+
             val manualNetwork = if (convertedImportedKml == null && manholes.isNotEmpty()) {
                 val originEasting = referenceEasting.toDoubleOrNull()
                 val originNorthing = referenceNorthing.toDoubleOrNull()
@@ -679,15 +685,35 @@ private fun ArkanApp() {
                 }
                 DxfKmlImporter.convertManual(manholes, pipes, selectedZone, originEasting, originNorthing)
             } else null
-            val lon = longitude.toDouble(); val lat = latitude.toDouble()
-            require(convertedImportedKml != null || manualNetwork != null || (lon in -180.0..180.0 && lat in -90.0..90.0))
-            val outputKml = convertedImportedKml ?: manualNetwork?.first ?: KmlPointWriter.point("ARKAN reference point", lon, lat)
-            context.contentResolver.openOutputStream(uri)?.use { OutputStreamWriter(it, Charsets.UTF_8).use { writer -> writer.write(outputKml) } }
+
+            val lon = longitude.toDoubleOrNull() ?: Double.NaN
+            val lat = latitude.toDoubleOrNull() ?: Double.NaN
+            require(convertedImportedKml != null || manualNetwork != null || (lon in -180.0..180.0 && lat in -90.0..90.0)) {
+                "لا توجد عناصر CAD أو شبكة مناهيل صالحة للتصدير."
+            }
+            val outputKml = convertedImportedKml ?: manualNetwork?.first
+                ?: KmlPointWriter.point("ARKAN reference point", lon, lat)
+
+            // Refuse to report success for an empty or incomplete KML document.
+            require(outputKml.isNotBlank() && outputKml.contains("<kml", ignoreCase = true) &&
+                outputKml.contains("<Placemark", ignoreCase = true) && outputKml.contains("</kml>", ignoreCase = true)) {
+                "ملف KML الناتج فارغ أو لا يحتوي أي عنصر قابل للعرض."
+            }
+            val outputBytes = outputKml.toByteArray(Charsets.UTF_8)
+            require(outputBytes.isNotEmpty()) { "ملف KML الناتج حجمه صفر." }
+            val outputStream = requireNotNull(context.contentResolver.openOutputStream(uri)) {
+                "تعذر فتح ملف الحفظ للكتابة."
+            }
+            outputStream.use { stream ->
+                stream.write(outputBytes)
+                stream.flush()
+            }
+
             status = when {
-                convertedImportedKml != null -> "تم تصدير شبكة CAD إلى KML وفق UTM Zone ${selectedZone}N."
-                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} من أصل ${pipes.size} مقطع أنبوب بإحداثيات UTM Zone ${utmZone}N."
+                convertedImportedKml != null -> "تم تصدير شبكة CAD إلى KML وفق UTM Zone ${selectedZone}N (${outputBytes.size} bytes)."
+                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} من أصل ${pipes.size} مقطع أنبوب بإحداثيات UTM Zone ${selectedZone}N (${outputBytes.size} bytes)."
                     .let { message -> if (manualNetwork.second < pipes.size) "$message بعض الأنابيب لم تُصدّر لأن نهاياتها لا تتطابق مع مواقع المناهيل ضمن 3 أمتار." else message }
-                else -> "تم حفظ نقطة KML المرجعية."
+                else -> "تم حفظ نقطة KML المرجعية (${outputBytes.size} bytes)."
             }
         } catch (e: Exception) { status = "تعذر تصدير KML: ${e.message}" }
     }
