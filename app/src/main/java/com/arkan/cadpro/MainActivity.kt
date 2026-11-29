@@ -265,6 +265,20 @@ private fun ArkanApp() {
     var showDiameterTools by remember { mutableStateOf(false) }
     var showSewerNetworkTools by remember { mutableStateOf(false) }
     var showEngineeringQuantities by remember { mutableStateOf(false) }
+    var roadLayerName by remember { mutableStateOf("BASE COURSE") }
+    var roadLength by remember { mutableStateOf("100") }
+    var roadWidth by remember { mutableStateOf("7") }
+    var roadThickness by remember { mutableStateOf("0.20") }
+    var roadLoosePercent by remember { mutableStateOf("5") }
+    var roadDensity by remember { mutableStateOf("2.2") }
+    var buildingName by remember { mutableStateOf("عمود C1") }
+    var buildingKind by remember { mutableStateOf("COLUMN") }
+    var buildingLength by remember { mutableStateOf("0.40") }
+    var buildingWidth by remember { mutableStateOf("0.40") }
+    var buildingHeight by remember { mutableStateOf("3.00") }
+    var rebarDiameter by remember { mutableStateOf("16") }
+    var rebarLength by remember { mutableStateOf("48") }
+
     var selectedCadTab by remember { mutableStateOf("DRAW") }
     var showSlopeDialog by remember { mutableStateOf(false) }
     var cadRedo by remember { mutableStateOf(listOf<CadEntity>()) }
@@ -1768,9 +1782,49 @@ private fun ArkanApp() {
                 Text("الحجم التقديري للخندق الحالي: %.2f م³".format(Locale.US, trenchVolume))
                 Text("حجوم حفر المناهيل: %.2f م³".format(Locale.US, totalExcavation))
                 Divider()
-                Text("طبقات الطرق وحسابات البنايات", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                Text("محرك حساب طبقات الطرق والخرسانة والقوالب وحديد التسليح أُضيف كأساس حسابي؛ يلزم ربط مدخلاته التفصيلية بواجهة مستقلة قبل اعتماد النتائج.")
-                Text("ملاحظة: القيم تقديرية وتعتمد على صحة الوحدات والأبعاد والمناسيب المدخلة.")
+                Text("حساب طبقات الطرق", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                OutlinedTextField(roadLayerName, { roadLayerName = it }, label = { Text("اسم الطبقة") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(roadLength, { roadLength = it }, label = { Text("الطول م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(roadWidth, { roadWidth = it }, label = { Text("العرض م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(roadThickness, { roadThickness = it }, label = { Text("السمك المدموك م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(roadLoosePercent, { roadLoosePercent = it }, label = { Text("زيادة التفكيك %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                OutlinedTextField(roadDensity, { roadDensity = it }, label = { Text("الكثافة طن/م³ (اختياري)") }, singleLine = true)
+                val roadResult = runCatching {
+                    EngineeringCalculations.calculateRoadLayer(EngineeringCalculations.RoadLayerInput(
+                        roadLayerName, roadLength.toDouble(), roadWidth.toDouble(), roadThickness.toDouble(),
+                        roadLoosePercent.toDouble() / 100.0, roadDensity.toDoubleOrNull()
+                    ))
+                }.getOrNull()
+                Text(roadResult?.let { "المساحة %.2f م² | الحجم المدموك %.2f م³ | المفكك %.2f م³ | الوزن %s".format(Locale.US,it.areaM2,it.compactedVolumeM3,it.looseVolumeM3,it.estimatedTonnes?.let { t -> "%.2f طن".format(Locale.US,t) } ?: "-") } ?: "أدخل قيماً صحيحة وموجبة لطبقة الطريق.", color = Color(0xFF00C8A0))
+                Divider()
+                Text("حسابات الخرسانة والقوالب والتسليح", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                OutlinedTextField(buildingName, { buildingName = it }, label = { Text("اسم العنصر") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("FOOTING", "COLUMN", "BEAM", "SLAB", "WALL").forEach { kind ->
+                        FilterChip(selected = buildingKind == kind, onClick = { buildingKind = kind }, label = { Text(kind, fontSize = 9.sp) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(buildingLength, { buildingLength = it }, label = { Text("الطول م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(buildingWidth, { buildingWidth = it }, label = { Text("العرض م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(buildingHeight, { buildingHeight = it }, label = { Text("الارتفاع/السمك م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(rebarDiameter, { rebarDiameter = it }, label = { Text("قطر الحديد مم") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(rebarLength, { rebarLength = it }, label = { Text("طول الحديد الكلي م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                val buildingResult = runCatching {
+                    EngineeringCalculations.calculateBuildingMember(EngineeringCalculations.BuildingMemberInput(
+                        buildingName, buildingKind, buildingLength.toDouble(), buildingWidth.toDouble(), buildingHeight.toDouble(),
+                        listOf(EngineeringCalculations.RebarInput(rebarDiameter.toDouble(), rebarLength.toDouble()))
+                    ))
+                }.getOrNull()
+                Text(buildingResult?.let { "الخرسانة %.3f م³ | القوالب %.2f م² | حديد التسليح %.2f كغم".format(Locale.US,it.concreteM3,it.formworkM2,it.reinforcementKg) } ?: "أدخل أبعاداً صحيحة ونوع عنصر مدعوماً.", color = Color(0xFF00C8A0))
+                Text("النتائج تقديرية؛ راجع المخططات والمواصفات قبل اعتماد الكميات.", color = Color.LightGray, fontSize = 11.sp)
             }
         },
         confirmButton = { TextButton(onClick = { showEngineeringQuantities = false }) { Text("إغلاق") } }
