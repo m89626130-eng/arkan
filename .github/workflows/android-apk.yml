@@ -2,7 +2,7 @@ name: ARKAN Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/kml-export-all-manholes ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
