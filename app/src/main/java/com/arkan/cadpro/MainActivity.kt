@@ -1325,7 +1325,10 @@ private fun ArkanApp() {
                     }
                 }
                 visibleCadEntities.forEach { entity ->
-                    val entityColor = cadEntityColor(entity)
+                    // Highlight the selected object in a clear selection color without
+                    // changing its saved layer or original drawing color.
+                    val isSelected = selectedCadEntity?.let { cadEntities.getOrNull(it) == entity } == true
+                    val entityColor = if (isSelected) Color(0xFFFF3030) else cadEntityColor(entity)
                     when (entity.type) {
                         "LINE" -> if (entity.points.size >= 2) drawLine(entityColor, entity.points[0], entity.points[1], 2f)
                         "POLYLINE" -> renderedPolylinePaths[entity]?.let { path ->
