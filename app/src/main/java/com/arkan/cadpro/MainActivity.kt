@@ -3222,8 +3222,20 @@ private object DxfKmlImporter {
         // such coordinates by 0.0254 moves them out of UTM range and creates the
         // characteristic 2661 m -> about 68 m error.
         if (unitToMeter != 1.0) {
-            val entitySection = pairs.indexOfFirst { it.code == 0 && it.value.equals("SECTION", true) &&
-                pairs.getOrNull(pairs.indexOf(it) + 1)?.let { next -> next.code == 2 && next.value.equals("ENTITIES", true) } == true }
+            // Find ENTITIES in one linear pass. Calling pairs.indexOf(it) inside
+            // indexOfFirst made this scan quadratic on large DXF files (minutes of delay).
+            var entitySection = -1
+            var scanIndex = 0
+            while (scanIndex + 1 < pairs.size) {
+                if (pairs[scanIndex].code == 0 &&
+                    pairs[scanIndex].value.equals("SECTION", true) &&
+                    pairs[scanIndex + 1].code == 2 &&
+                    pairs[scanIndex + 1].value.equals("ENTITIES", true)) {
+                    entitySection = scanIndex
+                    break
+                }
+                scanIndex++
+            }
             if (entitySection >= 0) {
                 var rawEast: Double? = null
                 var rawNorth: Double? = null
