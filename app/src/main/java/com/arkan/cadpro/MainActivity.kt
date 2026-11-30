@@ -2010,7 +2010,7 @@ private fun ArkanApp() {
             Text("اختر لون الطبقة", color = Color.LightGray)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0xFFFFFFFFL, 0xFFFF3030L, 0xFF2878FFFFL, 0xFF20C060L, 0xFFFFD21FL, 0xFF20D8E8L, 0xFF00C8A0L, 0xFFFF9633L).forEach { colorValue ->
-                    Box(Modifier.size(30.dp).background(Color(colorValue), RoundedCornerShape(6.dp)).pointerInput(colorValue) { detectTapGestures(onTap = { newLayerColor = colorValue }) })
+                    Box(Modifier.size(34.dp).background(Color(colorValue), RoundedCornerShape(6.dp)).then(if (newLayerColor == colorValue) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier.border(1.dp, Color.Gray, RoundedCornerShape(6.dp))).clickable { newLayerColor = colorValue })
                 }
             }
             Text("الطبقة الجديدة ستصبح الطبقة الحالية للرسم.", color = Color.LightGray, fontSize = 11.sp)
@@ -2023,6 +2023,39 @@ private fun ArkanApp() {
             }
         }) { Text("إنشاء") } },
         dismissButton = { TextButton(onClick = { showNewLayerDialog = false }) { Text("إلغاء") } }
+    )
+
+    if (showLayerMenu) AlertDialog(
+        onDismissRequest = { showLayerMenu = false },
+        title = { Text("اختيار الطبقة الحالية / CURRENT LAYER") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                cadLayers.forEach { layer ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                if (!layer.locked) {
+                                    currentCadLayer = layer.name
+                                    cadColorValue = layer.color
+                                    showLayerMenu = false
+                                    status = "الطبقة الحالية: ${layer.name}"
+                                } else {
+                                    status = "هذه الطبقة مقفلة: ${layer.name}"
+                                }
+                            }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(18.dp).background(Color(layer.color), RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.width(10.dp))
+                        Text(layer.name, color = Color.White, modifier = Modifier.weight(1f))
+                        if (currentCadLayer == layer.name) Text("CURRENT", color = Color(0xFFFFD21F))
+                        if (layer.locked) Text("LOCKED", color = Color.LightGray)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showLayerMenu = false }) { Text("CLOSE") } }
     )
 
     if (showClearConfirm) AlertDialog(
