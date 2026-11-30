@@ -1585,7 +1585,7 @@ private fun ArkanApp() {
                         Row(Modifier.padding(horizontal = 9.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text("▤", color = Color.Black, fontSize = 17.sp)
                             Spacer(Modifier.width(4.dp))
-                            Text("تقرير", color = Color.Black, fontSize = 12.sp)
+                            Text("REPORT", color = Color.Black, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1824,7 +1824,7 @@ private fun ArkanApp() {
                     Triple("DIMENSION", "↗", "DIMENSION"),
                     Triple("DIAMETER", "Ø", "DIAMETER"),
                     Triple("SEWER NETWORK", "◎", "SEWER"),
-                    Triple("EXPORT", "⇧", "التصدير")
+                    Triple("EXPORT", "⇧", "EXPORT")
                 ).forEach { (tab, icon, title) ->
                     CadPaletteButton(icon, title, { selectedCadTab = tab }, selected = selectedCadTab == tab)
                 }
@@ -1901,24 +1901,24 @@ private fun ArkanApp() {
 
     if (showReportDialog) AlertDialog(
         onDismissRequest = { showReportDialog = false },
-        title = { Text("تقرير الكميات") },
+        title = { Text("QUANTITY REPORT") },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("إجمالي أطوال الأنابيب: %.2f م".format(Locale.US,effectivePipeLength))
-                Text("عدد المناهيل: ${effectiveManholes.size}")
-                Text("حجم حفر المناهيل: %.2f م³".format(Locale.US,totalExcavation))
-                Text("عرض الخندق: $trenchWidth م | العمق: $trenchDepth م")
-                Text("حجم حفر الخندق التقديري: %.2f م³".format(Locale.US,trenchVolume))
-                Text("أطوال الأنابيب حسب الطبقة", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("TOTAL PIPE LENGTH: %.2f m".format(Locale.US,effectivePipeLength))
+                Text("MANHOLE COUNT: ${effectiveManholes.size}")
+                Text("MANHOLE EXCAVATION: %.2f m³".format(Locale.US,totalExcavation))
+                Text("TRENCH WIDTH: $trenchWidth m | DEPTH: $trenchDepth m")
+                Text("ESTIMATED TRENCH EXCAVATION: %.2f m³".format(Locale.US,trenchVolume))
+                Text("PIPE LENGTHS BY LAYER", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 effectiveLayerLengths.toSortedMap().forEach { (layer,length) -> Text("$layer : %.2f م".format(Locale.US,length)) }
-                Text("أطوال الأنابيب حسب القطر", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("PIPE LENGTHS BY DIAMETER", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 displayedPipeDiameters.forEach { diameter -> Text("$diameter مم : %.2f م".format(Locale.US,effectiveDiameterLengths[diameter] ?: 0.0)) }
-                Text("جدول المناهيل", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("MANHOLE SCHEDULE", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 effectiveManholes.forEach { mh -> Text("${mh.id} | ${mh.type} | H ${mh.depth}م | GL ${mh.groundLevel ?: "-"} | INV ${mh.invertLevel ?: "-"} | N ${mh.northing} | E ${mh.easting}") }
-                Text("للتصدير إلى PDF أو Excel أو CSV استخدم أدوات التصدير.")
+                Text("Use EXPORT tools to save as PDF, Excel, or CSV.")
             }
         },
-        confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("إغلاق") } }
+        confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("CLOSE") } }
     )
 
     if (showDisplaySettings) AlertDialog(
