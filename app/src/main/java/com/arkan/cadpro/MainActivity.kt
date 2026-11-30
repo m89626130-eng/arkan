@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
 
 
 @Composable
-private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, selected: Boolean = false) {
+private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, selected: Boolean = false, activeTool: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.width(64.dp).height(70.dp),
@@ -194,8 +194,8 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
             contentColor = Color.White
         ),
         border = androidx.compose.foundation.BorderStroke(
-            if (selected) 1.5.dp else 0.dp,
-            if (selected) Color(0xFFF2C51A) else Color.Transparent
+            if (selected || activeTool) 1.5.dp else 0.dp,
+            if (selected) Color(0xFFF2C51A) else if (activeTool) Color(0xFF9E9E9E) else Color.Transparent
         )
     ) {
         Column(
@@ -206,19 +206,19 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
             Box(
                 modifier = Modifier.size(40.dp)
                     .background(
-                        if (selected) Color(0xFFF2C51A) else Color(0xFF0B3435),
+                        if (selected) Color(0xFFF2C51A) else if (activeTool) Color(0xFF777777) else Color(0xFF0B3435),
                         androidx.compose.foundation.shape.CircleShape
                     )
                     .then(
                         Modifier.border(
                             1.5.dp,
-                            if (selected) Color(0xFFFFDF70) else Color(0xFF9B8436),
+                            if (selected) Color(0xFFFFDF70) else if (activeTool) Color(0xFFD0D0D0) else Color(0xFF9B8436),
                             androidx.compose.foundation.shape.CircleShape
                         )
                     ),
                 contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Text(icon, color = Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
+                Text(icon, color = if (activeTool) Color.White else Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(2.dp))
             Text(label, color = Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
@@ -247,6 +247,11 @@ private fun ZoomCircleButton(symbol: String, onClick: () -> Unit) {
 private fun ArkanApp() {
     val context = LocalContext.current
     var whiteCanvas by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("white_canvas", false)) }
+    var languageArabic by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("language_arabic", false)) }
+    LaunchedEffect(languageArabic) {
+        context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("language_arabic", languageArabic).apply()
+    }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showOpenImportMenu by remember { mutableStateOf(false) }
@@ -761,6 +766,13 @@ private fun ArkanApp() {
                     Text("CAD WORKSPACE", color = Color(0xFF9BAEAA), fontSize = 8.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        onClick = { languageArabic = !languageArabic },
+                        modifier = Modifier.width(58.dp).height(48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFB71C1C), contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252)),
+                        contentPadding = PaddingValues(2.dp)
+                    ) { Text(if (languageArabic) "EN" else "ع", color = Color.White, fontSize = 17.sp) }
                     CadPaletteButton("↶", "UNDO", {
                         if (cadEntities.isNotEmpty()) { cadRedo = cadRedo + cadEntities.last(); cadEntities = cadEntities.dropLast(1); status = "Undo: تم التراجع عن آخر عنصر CAD." }
                         else status = "لا توجد عناصر CAD للتراجع."
@@ -1903,6 +1915,13 @@ private fun ArkanApp() {
                                 "SLOPE" -> showSlopeDialog = true
                             }
                         }
+                    }, activeTool = when (selectedCadTab) {
+                        "DRAW", "EDIT" -> mode == tool
+                        "MEASURE" -> mode == when (tool) { "DISTANCE" -> "MEASURE_DISTANCE"; "AREA" -> "MEASURE_AREA"; "ARC LENGTH" -> "MEASURE_ARC_LENGTH"; else -> "MEASURE_ID_POINT" }
+                        "DIMENSION", "DIAMETER" -> mode == "DIM_" + tool.replace(" ", "_")
+                        "SEWER NETWORK" -> mode == tool
+                        "COLOR" -> mode == "COLOR"
+                        else -> false
                     })
                 }
                 if (mode == "MEASURE_AREA") {
