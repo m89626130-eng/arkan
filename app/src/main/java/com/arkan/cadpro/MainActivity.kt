@@ -3508,15 +3508,20 @@ private object DxfKmlImporter {
                 if (pts.size >= 2) {
                     val length = pts.zipWithNext().sumOf { (a, b) -> hypot(b.first - a.first, b.second - a.second) }
                     val isPipeGeometry = !hasNamedPipeLayers || isPipeLayerName(layer)
-                    if (isPipeGeometry && length.isFinite() && length > 0.0 && length < 100000000.0) {
-                        layerLengths[layer] = (layerLengths[layer] ?: 0.0) + length
+                    val validGeometry = length.isFinite() && length > 0.0 && length < 100000000.0
+                    if (validGeometry) {
+                        // Keep every supported CAD path visible in the plan.
                         importedPaths += ImportedPath(layer, pts.toList())
-                        val coords = pts.joinToString(" ") { (east, north) ->
-                            val g = utmToWgs84(east, north, 0.0, zone)
-                            "${fmt(g.lon)},${fmt(g.lat)},${fmt(g.alt)}"
+                        // Only recognized sewer layers contribute to pipe quantities and KML.
+                        if (isPipeGeometry) {
+                            layerLengths[layer] = (layerLengths[layer] ?: 0.0) + length
+                            val coords = pts.joinToString(" ") { (east, north) ->
+                                val g = utmToWgs84(east, north, 0.0, zone)
+                                "${fmt(g.lon)},${fmt(g.lat)},${fmt(g.alt)}"
+                            }
+                            pipeCount++
+                            placemarks.append("<Placemark><name>Sewer pipe $pipeCount</name><Style><LineStyle><color>ff00ffff</color><width>3</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>$coords</coordinates></LineString></Placemark>")
                         }
-                        pipeCount++
-                        placemarks.append("<Placemark><name>Sewer pipe $pipeCount</name><Style><LineStyle><color>ff00ffff</color><width>3</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>$coords</coordinates></LineString></Placemark>")
                     }
                 }
             }
