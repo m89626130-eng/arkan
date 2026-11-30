@@ -471,6 +471,9 @@ private fun ArkanApp() {
                 importedManholeCount = converted.manholeCount
                 importedManholes = converted.manholes
                 importedPaths = converted.paths
+                viewZoom = 1f
+                viewPanX = 0f
+                viewPanY = 0f
                 importedDiameterLengths = converted.diameterLengths
                 importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
                 dxfFileName = uri.lastPathSegment ?: "DXF"
@@ -506,6 +509,9 @@ private fun ArkanApp() {
                     importedManholeCount = converted.manholeCount
                     importedManholes = converted.manholes
                     importedPaths = converted.paths
+                    viewZoom = 1f
+                    viewPanX = 0f
+                    viewPanY = 0f
                     importedDiameterLengths = converted.diameterLengths
                     importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
                     dxfFileName = uri.lastPathSegment ?: "DWG"
@@ -1456,6 +1462,12 @@ private fun ArkanApp() {
                     }
                     ZoomCircleButton("−") {
                         viewZoom = (viewZoom / 1.25f).coerceIn(0.0001f, 64f)
+                    }
+                    ZoomCircleButton("ZE") {
+                        viewZoom = 1f
+                        viewPanX = 0f
+                        viewPanY = 0f
+                        status = "تمت إعادة عرض الرسم ضمن حدود مساحة العمل."
                     }
                 }
             }
