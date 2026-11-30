@@ -896,7 +896,7 @@ private fun ArkanApp() {
                                 measureLengthValue = length
                                 measureLastResult = "Arc Length: %.3f m".format(Locale.US, length)
                                 showMeasurePanel = true
-                                status = measureLastResult; mode = "PIPE"
+                                status = measureLastResult; mode = "SELECT"
                             }
                         }
                         mode == "MEASURE_ID_POINT" -> {
@@ -915,7 +915,7 @@ private fun ArkanApp() {
                                 else {
                                     val kind = when(mode) { "DIM_LINEAR" -> "DIM_LINEAR"; "DIM_ALIGNED" -> "DIM_ALIGNED"; else -> "DIMENSION" }
                                     cadEntities = cadEntities + CadEntity(kind, listOf(first,tap), currentCadLayer)
-                                    cadRedo = emptyList(); status = "تم إنشاء البعد على الرسم."; cadDraft = emptyList(); mode = "PIPE"
+                                    cadRedo = emptyList(); status = "تم إنشاء البعد على الرسم."; cadDraft = emptyList(); mode = "SELECT"
                                 }
                             }
                         }
@@ -923,23 +923,23 @@ private fun ArkanApp() {
                             cadDraft = cadDraft + tap
                             if (cadDraft.size == 1) status = "حدد نقطة على الضلع الأول."
                             else if (cadDraft.size == 2) status = "حدد نقطة على الضلع الثاني."
-                            else { cadEntities = cadEntities + CadEntity("DIM_ANGULAR", cadDraft.take(3), currentCadLayer); cadRedo = emptyList(); status = "تم إنشاء قياس الزاوية."; cadDraft = emptyList(); mode = "PIPE" }
+                            else { cadEntities = cadEntities + CadEntity("DIM_ANGULAR", cadDraft.take(3), currentCadLayer); cadRedo = emptyList(); status = "تم إنشاء قياس الزاوية."; cadDraft = emptyList(); mode = "SELECT" }
                         }
                         mode == "DIM_RADIUS" || mode == "DIM_DIAMETER" -> {
                             val hit = cadEntities.indices.filter { cadEntities[it].type == "CIRCLE" }.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit == null || cadEntityDistance(tap,cadEntities[hit]) > 36f) status = "لم يتم تحديد دائرة قريبة."
-                            else { val circle = cadEntities[hit]; cadEntities = cadEntities + CadEntity(if(mode=="DIM_RADIUS") "DIM_RADIUS" else "DIM_DIAMETER", circle.points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس الدائرة."; mode = "PIPE" }
+                            else { val circle = cadEntities[hit]; cadEntities = cadEntities + CadEntity(if(mode=="DIM_RADIUS") "DIM_RADIUS" else "DIM_DIAMETER", circle.points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس الدائرة."; mode = "SELECT" }
                         }
                         mode == "DIM_ARC_LENGTH" -> {
                             val hit = cadEntities.indices.filter { cadEntities[it].type == "ARC" }.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit == null || cadEntityDistance(tap,cadEntities[hit]) > 36f) status = "لم يتم تحديد قوس قريب."
-                            else { cadEntities = cadEntities + CadEntity("DIM_ARCLENGTH", cadEntities[hit].points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس طول القوس."; mode = "PIPE" }
+                            else { cadEntities = cadEntities + CadEntity("DIM_ARCLENGTH", cadEntities[hit].points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس طول القوس."; mode = "SELECT" }
                         }
                         mode == "COLOR" -> {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit != null && cadEntityDistance(tap,cadEntities[hit]) <= 32f) {
                                 cadEntities = cadEntities.toMutableList().also { it[hit] = it[hit].copy(color = cadColorValue) }
-                                cadRedo = emptyList(); status = "تم تغيير لون العنصر."; mode = "PIPE"
+                                cadRedo = emptyList(); status = "تم تغيير لون العنصر."; mode = "SELECT"
                             } else status = "لم يتم تحديد عنصر قريب لتغيير لونه."
                         }
                         mode == "TEXT" -> {
@@ -1237,20 +1237,22 @@ private fun ArkanApp() {
                         }
                         mode == "POLYLINE" -> {
                             cadDraft = cadDraft + tap
-                            status = "نقاط POLYLINE: ${cadDraft.size}. انقر مرتين لإنهاء المسار أو استخدم زر إنهاء."
+                            status = "نقاط POLYLINE: ${cadDraft.size}. اضغط ✓ لإنهاء الرسم أو × للإلغاء."
                         }
                         mode == "CIRCLE" -> {
-                            if (cadDraft.isEmpty()) { cadDraft = listOf(tap); status = "حدد نقطة على محيط الدائرة." }
-                            else { cadEntities = cadEntities + CadEntity("CIRCLE", listOf(cadDraft.first(), tap), currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم CIRCLE." }
+                            cadDraft = cadDraft + tap
+                            status = if (cadDraft.size == 1) "حدد نقطة على محيط الدائرة، ثم اضغط ✓ للحفظ أو × للإلغاء."
+                                else "تم تحديد نصف قطر الدائرة؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         mode == "RECTANGLE" -> {
-                            if (cadDraft.isEmpty()) { cadDraft = listOf(tap); status = "حدد الركن المقابل للمستطيل." }
-                            else { cadEntities = cadEntities + CadEntity("RECTANGLE", listOf(cadDraft.first(), tap), currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم RECTANGLE." }
+                            cadDraft = cadDraft + tap
+                            status = if (cadDraft.size == 1) "حدد الركن المقابل للمستطيل، ثم اضغط ✓ للحفظ أو × للإلغاء."
+                                else "تم تحديد الركن المقابل؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         mode == "ARC" -> {
-                            cadDraft = cadDraft + tap
-                            if (cadDraft.size == 3) { cadEntities = cadEntities + CadEntity("ARC", cadDraft, currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم ARC بثلاث نقاط." }
-                            else status = "حدد النقطة ${cadDraft.size + 1} للقوس."
+                            if (cadDraft.size < 3) cadDraft = cadDraft + tap
+                            status = if (cadDraft.size < 3) "حدد النقطة ${cadDraft.size + 1} للقوس، ثم اضغط ✓ عند الاكتمال."
+                                else "اكتملت نقاط القوس؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         pendingManhole != null -> {
                             val mh = pendingManhole!!.copy(point = tap)
@@ -1774,7 +1776,7 @@ private fun ArkanApp() {
                         }
                     })
                 }
-                if (mode == "POLYLINE" || mode == "MEASURE_AREA") {
+                if (mode == "MEASURE_AREA") {
                     CadPaletteButton("✓", "FINISH", {
                         if (mode == "POLYLINE") {
                             if (cadDraft.size >= 2) {
@@ -1798,7 +1800,7 @@ private fun ArkanApp() {
                                 measureLastResult = "Area: %.2f m² | Perimeter: %.2f m".format(Locale.US, area, perimeter)
                                 status = measureLastResult
                             } else status = "يلزم تحديد ثلاث نقاط على الأقل."
-                            measureDraft = emptyList(); mode = "PIPE"
+                            measureDraft = emptyList(); mode = "SELECT"
                         }
                     })
                 }
@@ -2071,7 +2073,7 @@ private fun ArkanApp() {
                 importedDiameterLengths = emptyMap()
                 importedUnclassifiedGeometryLength = 0.0
                 dxfFileName = "لم يتم اختيار ملف"
-                mode = "PIPE"
+                mode = "SELECT"
                 showClearConfirm = false
                 status = "تم مسح الرسم والبيانات من مساحة العمل."
             }) { Text("نعم، امسح") }
