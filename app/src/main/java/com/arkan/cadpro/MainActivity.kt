@@ -1432,7 +1432,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             val occupiedLabels = mutableListOf<android.graphics.RectF>()
                             importedTextLabels.forEach { label ->
                                 val p = screenPoint(label.easting, label.northing)
-                                val text = label.text.replace("\\n", " ").take(120)
+                                val text = label.text.replace("\n", " ").take(120)
                                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                     color = if (whiteCanvas) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                                     textSize = (label.height.toFloat() * fit).coerceIn(5f, 22f)
@@ -3652,7 +3652,7 @@ private object DxfKmlImporter {
         val importedTextLabels = entities.filter { e -> e.firstOrNull()?.value.orEmpty().uppercase(Locale.ROOT) in setOf("TEXT", "MTEXT", "ATTRIB", "ATTDEF") }.mapNotNull { e ->
             val east = e.firstOrNull { it.code == 10 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
             val north = e.firstOrNull { it.code == 20 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
-            val value = e.filter { it.code == 3 || it.code == 1 }.joinToString("").replace("\\\\P", "\\n").trim()
+            val value = e.filter { it.code == 3 || it.code == 1 }.joinToString("").replace("\\P", "\n").trim()
             if (value.isBlank()) return@mapNotNull null
             val height = e.firstOrNull { it.code == 40 }?.value?.toDoubleOrNull()?.coerceAtLeast(0.1) ?: 2.5
             ImportedText(east, north, value, height)
