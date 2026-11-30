@@ -1525,31 +1525,26 @@ private fun ArkanApp() {
                 if (cadDraft.isNotEmpty() && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE", "ARC")) {
                     Row(
                         modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            color = Color(0xFF16834A), contentColor = Color.White,
-                            shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp,
-                            modifier = Modifier.clickable {
-                                val required = if (mode == "ARC") 3 else 2
-                                if (cadDraft.size >= required) {
-                                    finishPendingCadDraft()
-                                    mode = "SELECT"
-                                    selectedCadEntity = cadEntities.lastIndex.takeIf { cadEntities.isNotEmpty() }
-                                    status = "تم إنهاء الرسم وحفظه."
-                                } else status = "أكمل تحديد ${required - cadDraft.size} نقطة قبل إنهاء الرسم."
-                            }
-                        ) { Text("✓ إنهاء", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp) }
-                        Surface(
-                            color = Color(0xFFB3261E), contentColor = Color.White,
-                            shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp,
-                            modifier = Modifier.clickable {
-                                cadDraft = emptyList()
+                        // Match the circular + / − zoom controls; keep both actions directly tappable.
+                        ZoomCircleButton("✓") {
+                            val required = if (mode == "ARC") 3 else 2
+                            if (cadDraft.size >= required) {
+                                finishPendingCadDraft()
                                 mode = "SELECT"
-                                pipeStart = null
-                                status = "تم إلغاء الرسم الجاري دون حذف الرسومات السابقة."
+                                selectedCadEntity = cadEntities.lastIndex.takeIf { cadEntities.isNotEmpty() }
+                                status = "تم إنهاء الرسم وحفظه."
+                            } else {
+                                status = "أكمل تحديد ${required - cadDraft.size} نقطة قبل إنهاء الرسم."
                             }
-                        ) { Text("✕ إلغاء", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp) }
+                        }
+                        ZoomCircleButton("×") {
+                            cadDraft = emptyList()
+                            mode = "SELECT"
+                            pipeStart = null
+                            status = "تم إلغاء الرسم الجاري دون حذف الرسومات السابقة."
+                        }
                     }
                 }
                 // Measurement feedback remains over the CAD viewport, not on a separate page.
