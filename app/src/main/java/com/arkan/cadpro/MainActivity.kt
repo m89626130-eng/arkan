@@ -1707,7 +1707,7 @@ private fun ArkanApp() {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val commandItems: List<Pair<String, String>> = if (selectedCadTab == "MEASURE" && mode.startsWith("MEASURE")) emptyList() else when (selectedCadTab) {
                     "DRAW" -> listOf("LINE" to "╱", "POLYLINE" to "⌁", "CIRCLE" to "◯", "RECTANGLE" to "▭", "ARC" to "⌒", "TEXT" to "T")
-                    "EDIT" -> listOf("MOVE" to "✥", "COPY" to "▣", "ROTATE" to "⟳", "MIRROR" to "⇄", "TRIM" to "✂", "EXTEND" to "↗", "STRETCH" to "↔", "OFFSET" to "⇉", "FILLET" to "⌒", "CHAMFER" to "⌜", "SCALE" to "⤢", "DELETE" to "⌫")
+                    "EDIT" -> listOf("MOVE" to "✥", "COPY" to "▣", "ROTATE" to "⟳", "MIRROR" to "⇄", "TRIM" to "✂", "EXTEND" to "↗", "STRETCH" to "↔", "OFFSET" to "⇉", "FILLET" to "⌒", "CHAMFER" to "⌜", "SCALE" to "⤢", "DELETE" to "🗑")
                     "LAYER" -> listOf("NEW LAYER" to "＋", "CURRENT LAYER" to "▤", "LOCK/UNLOCK" to "▣")
                     "COLOR" -> listOf("APPLY COLOR" to "◉")
                     "MEASURE" -> listOf("DISTANCE" to "↔", "AREA" to "▱", "ARC LENGTH" to "⌒", "ID POINT" to "⌖")
@@ -1718,7 +1718,7 @@ private fun ArkanApp() {
                     else -> emptyList()
                 }
                 commandItems.forEach { (tool, icon) ->
-                    CadPaletteButton(icon, tool, {
+                    CadPaletteButton(icon, if (tool == "DELETE") "" else tool, {
                         when (selectedCadTab) {
                             "DRAW" -> {
                                 // Preserve an in-progress polyline before switching to another draw tool.
