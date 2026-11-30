@@ -431,6 +431,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
         cadDraft = emptyList()
     }
 
+    // Imported geometry is fitted to the canvas; viewport transforms are reset on every successful import.
     // Cache imported drawing extents: do not flatten and scan every coordinate on every frame.
     val importedBounds = remember(importedPaths, importedManholes) {
         var minE = Double.POSITIVE_INFINITY
