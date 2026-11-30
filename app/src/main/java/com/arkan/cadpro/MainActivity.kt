@@ -1742,17 +1742,18 @@ private fun ArkanApp() {
                 OutlinedTextField(cadTextValue, { cadTextValue = it }, label = { Text("TEXT CONTENT") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             }
             if (selectedCadTab == "DRAW" && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE")) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("PRECISE INPUT (meters / degrees)", color = Color(0xFFFFD54F), fontSize = 12.sp)
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("PRECISE INPUT (meters / degrees)", color = Color(0xFFFFD54F), fontSize = 11.sp)
+                    // Compact measurement fields leave more vertical room for the drawing workspace.
                     when (mode) {
                         "LINE", "POLYLINE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("LENGTH m") }, modifier = Modifier.weight(1f), singleLine = true)
-                            OutlinedTextField(cadInputAngle, { cadInputAngle = it }, label = { Text("ANGLE °") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("LENGTH m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                            OutlinedTextField(cadInputAngle, { cadInputAngle = it }, label = { Text("ANGLE °", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
                         }
-                        "CIRCLE" -> OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("RADIUS m") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        "CIRCLE" -> OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("RADIUS m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(52.dp), singleLine = true)
                         "RECTANGLE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(cadInputWidth, { cadInputWidth = it }, label = { Text("WIDTH m") }, modifier = Modifier.weight(1f), singleLine = true)
-                            OutlinedTextField(cadInputHeight, { cadInputHeight = it }, label = { Text("HEIGHT m") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(cadInputWidth, { cadInputWidth = it }, label = { Text("WIDTH m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                            OutlinedTextField(cadInputHeight, { cadInputHeight = it }, label = { Text("HEIGHT m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
                         }
                     }
                     OutlinedButton(onClick = {
