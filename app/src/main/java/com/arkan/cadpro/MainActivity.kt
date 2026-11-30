@@ -377,15 +377,10 @@ private fun ArkanApp() {
             else -> null
         }
         if (completed != null) {
-            val dimensions = if (mode == "LINE" || mode == "POLYLINE") {
-                completed.points.zipWithNext().map { (a, b) ->
-                    CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                }
-            } else emptyList()
-            cadEntities = cadEntities + completed + dimensions
+            // Segment lengths are preview-only while drawing; never store them as drawing entities.
+            cadEntities = cadEntities + completed
             cadRedo = emptyList()
-            status = if (dimensions.isNotEmpty()) "تم حفظ شكل $mode مع ${dimensions.size} قياس دائم."
-                else "تم حفظ شكل $mode قبل الانتقال إلى EDIT."
+            status = "تم حفظ شكل $mode بدون إظهار قياسات الطول."
         }
         cadDraft = emptyList()
     }
@@ -826,13 +821,10 @@ private fun ArkanApp() {
                 detectTapGestures(onDoubleTap = {
                     if (mode == "POLYLINE" && cadDraft.size >= 2) {
                         val points = cadDraft.toList()
-                        val dimensions = points.zipWithNext().map { (a, b) ->
-                            CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                        }
-                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                         cadRedo = emptyList()
                         cadDraft = emptyList()
-                        status = "تم إنهاء POLYLINE وحفظ ${dimensions.size} قياس لكل مقطع."
+                        status = "تم إنهاء POLYLINE وإخفاء قياسات المعاينة."
                     }
                 }, onTap = { screenTap ->
                     // Convert viewport touch coordinates to CAD/world coordinates explicitly.
@@ -1418,7 +1410,22 @@ private fun ArkanApp() {
                     }
                 }
                 if (cadDraft.isNotEmpty()) {
-                    cadDraft.zipWithNext().forEach { (a,b) -> drawLine(Color.Yellow, a, b, 2f) }
+                    cadDraft.zipWithNext().forEach { (a,b) ->
+                        drawLine(Color.Yellow, a, b, 2f)
+                        // Show temporary segment length while the user is drawing.
+                        if (mode == "LINE" || mode == "POLYLINE") {
+                            val lengthPx = hypot((b.x-a.x).toDouble(), (b.y-a.y).toDouble()).toFloat()
+                            val label = "%.2f m".format(Locale.US, lengthPx / PX_PER_METER)
+                            val paint = Paint().apply {
+                                color = Color(0xFF00E5E5).toArgb()
+                                textSize = 18f
+                                isAntiAlias = true
+                                textAlign = Paint.Align.CENTER
+                                style = Paint.Style.FILL
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(label, (a.x+b.x)/2f, (a.y+b.y)/2f-9f, paint)
+                        }
+                    }
                     cadDraft.forEach { drawCircle(Color.Yellow, 4f, it) }
                 }
                 pipes.forEach { pipe ->
@@ -1710,12 +1717,9 @@ private fun ArkanApp() {
                                 if (mode == "POLYLINE" && tool != "POLYLINE") {
                                     if (cadDraft.size >= 2) {
                                         val points = cadDraft.toList()
-                                        val dimensions = points.zipWithNext().map { (a, b) ->
-                                            CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                                        }
-                                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                                         cadRedo = emptyList()
-                                        status = "تم حفظ POLYLINE تلقائياً مع ${dimensions.size} قياس قبل الانتقال إلى " + tool
+                                        status = "تم حفظ POLYLINE بدون قياسات دائمة قبل الانتقال إلى " + tool
                                     } else if (cadDraft.isNotEmpty()) {
                                         status = "لم يكتمل POLYLINE؛ يلزم نقطتان على الأقل."
                                     }
@@ -1782,12 +1786,9 @@ private fun ArkanApp() {
                         if (mode == "POLYLINE") {
                             if (cadDraft.size >= 2) {
                                 val points = cadDraft.toList()
-                                val dimensions = points.zipWithNext().map { (a, b) ->
-                                    CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                                }
-                                cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                                cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                                 cadRedo = emptyList()
-                                status = "تم إنهاء POLYLINE وحفظ ${dimensions.size} قياس لكل مقطع."
+                                status = "تم إنهاء POLYLINE وإخفاء قياسات المعاينة."
                             } else status = "حدد نقطتين على الأقل."
                             cadDraft = emptyList()
                         } else {
