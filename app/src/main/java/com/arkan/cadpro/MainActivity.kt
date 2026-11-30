@@ -162,10 +162,26 @@ private fun arcCenterSweep(points: List<Offset>): Triple<Double,Double,Double>? 
     val sweep=if(midSweep<=endSweep) endSweep else endSweep-2.0*PI
     return Triple(cx,cy,sweep)
 }
-private data class ImportedPath(val layer: String, val points: List<Pair<Double, Double>>)
+private data class ImportedPath(val layer: String, val points: List<Pair<Double, Double>>, val colorAci: Int? = null)
 private data class ImportedText(val easting: Double, val northing: Double, val text: String, val height: Double = 2.5)
 private fun isPipeLayerName(layer: String): Boolean =
     Regex("(?i)(PIPE|SEWER|SWR|SSWR|DRAIN|STORM|RAIN|WASTE|GRAVITY|250|315|400|500|600|700|مجرى|انبوب|أنبوب|صرف|مجاري|امطار|أمطار)").containsMatchIn(layer)
+
+private fun drawingLayerColor(layer: String): Color {
+    val palette = listOf(Color(0xFF00C8A0), Color(0xFF4DA3FF), Color(0xFFFFB74D), Color(0xFFBA68C8), Color(0xFF4DB6AC), Color(0xFFE57373), Color(0xFFAED581), Color(0xFFFFD54F))
+    val index = (layer.trim().uppercase(Locale.ROOT).hashCode() and Int.MAX_VALUE) % palette.size
+    return palette[index]
+}
+
+private fun dxfAciColor(aci: Int?): Color? = when (aci) {
+    1 -> Color(0xFFFF3030); 2 -> Color(0xFFFFFF00); 3 -> Color(0xFF20C060)
+    4 -> Color(0xFF20D8E8); 5 -> Color(0xFF2878FF); 6 -> Color(0xFFFF00FF)
+    7 -> Color(0xFFFFFFFF); 8 -> Color(0xFF808080); 9 -> Color(0xFFC0C0C0)
+    else -> null
+}
+
+private fun cadDrawingColor(path: ImportedPath): Color =
+    if (isPipeLayerName(path.layer)) pipeLayerColor(path.layer) else dxfAciColor(path.colorAci) ?: drawingLayerColor(path.layer)
 
 private fun pipeLayerColor(layer: String): Color {
     val key = layer.trim().uppercase(Locale.ROOT)
@@ -540,6 +556,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
         viewPanX = 0f
         viewPanY = 0f
         status = "ظهر الرسم الأولي؛ جارٍ استخراج المناهيل والكميات..."
+        // Give Compose one frame to paint the preview before starting the expensive analysis.
+        withFrameNanos { }
         val result = withContext(Dispatchers.Default) {
             DxfKmlImporter.convert(raw, utmZone.toIntOrNull() ?: 38)
         }
@@ -1421,7 +1439,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         val offsetY = (size.height - spanN.toFloat() * fit) / 2f
                         fun screenPoint(e: Double, n: Double) = Offset(offsetX + ((e - minE) * fit).toFloat(), offsetY + ((maxN - n) * fit).toFloat())
                         importedDrawingPaths.forEach { path ->
-                            val lineColor = pipeLayerColor(path.layer)
+                            val lineColor = cadDrawingColor(path)
                             path.points.zipWithNext().forEach { (a, b) ->
                                 drawLine(lineColor, screenPoint(a.first, a.second), screenPoint(b.first, b.second), 1.5f)
                             }
@@ -1444,13 +1462,21 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                 }
                             }
                         }
-                        importedManholes.forEach { mh ->
+                        // Avoid stacking a second yellow circle over the original CAD manhole symbol.
+                        selectedImportedManhole?.let { mh ->
                             val p = screenPoint(mh.easting, mh.northing)
-                            drawCircle(if (selectedImportedManhole?.id == mh.id) Color(0xFFFF9800) else Color(0xFFFFC857), if (selectedImportedManhole?.id == mh.id) 9f else 7f, p, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                            drawCircle(Color(0xFFFF9800), 10f, p, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
                         }
                         selectedImportedManhole?.let { mh ->
                             val p=screenPoint(mh.easting,mh.northing)
-                            val lines=listOf(mh.id,"E: %.3f".format(Locale.US,mh.easting),"N: %.3f".format(Locale.US,mh.northing))
+                            val lines=buildList {
+                                add(mh.id)
+                                add("E: %.3f".format(Locale.US,mh.easting))
+                                add("N: %.3f".format(Locale.US,mh.northing))
+                                mh.depth.takeIf { it > 0.0 }?.let { add("H: %.3f".format(Locale.US,it)) }
+                                mh.groundLevel?.let { add("GL: %.3f".format(Locale.US,it)) }
+                                mh.invertLevel?.let { add("INV: %.3f".format(Locale.US,it)) }
+                            }
                             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.WHITE; textSize=14f }
                             val width=lines.maxOf { paint.measureText(it) }+18f
                             val top=android.graphics.RectF(p.x+12f,p.y-54f,p.x+12f+width,p.y+8f)
