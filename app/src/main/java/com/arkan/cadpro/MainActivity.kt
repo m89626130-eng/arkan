@@ -288,6 +288,10 @@ private fun ArkanApp() {
     var cadTextValue by remember { mutableStateOf("Text") }
     var cadStretchVertex by remember { mutableStateOf<Int?>(null) }
     var cadDraft by remember { mutableStateOf(listOf<Offset>()) }
+    var cadInputLength by remember { mutableStateOf("50") }
+    var cadInputAngle by remember { mutableStateOf("0") }
+    var cadInputWidth by remember { mutableStateOf("10") }
+    var cadInputHeight by remember { mutableStateOf("10") }
     var measureDraft by remember { mutableStateOf(listOf<Offset>()) }
     var measureLastResult by remember { mutableStateOf("") }
     var measureShowOnDrawing by remember { mutableStateOf(true) }
@@ -1665,6 +1669,62 @@ private fun ArkanApp() {
             }
             if (selectedCadTab == "DRAW" && mode == "TEXT") {
                 OutlinedTextField(cadTextValue, { cadTextValue = it }, label = { Text("TEXT CONTENT") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            }
+            if (selectedCadTab == "DRAW" && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("PRECISE INPUT (meters / degrees)", color = Color(0xFFFFD54F), fontSize = 12.sp)
+                    when (mode) {
+                        "LINE", "POLYLINE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("LENGTH m") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(cadInputAngle, { cadInputAngle = it }, label = { Text("ANGLE °") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                        "CIRCLE" -> OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("RADIUS m") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        "RECTANGLE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(cadInputWidth, { cadInputWidth = it }, label = { Text("WIDTH m") }, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(cadInputHeight, { cadInputHeight = it }, label = { Text("HEIGHT m") }, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                    }
+                    OutlinedButton(onClick = {
+                        val first = cadDraft.lastOrNull()
+                        if (first == null) {
+                            status = "حدد نقطة البداية على مساحة الرسم أولاً، ثم أدخل القياسات واضغط APPLY."
+                        } else {
+                            val next: Offset? = when (mode) {
+                                "LINE", "POLYLINE" -> {
+                                    val length = cadInputLength.toDoubleOrNull()
+                                    val angle = cadInputAngle.toDoubleOrNull()
+                                    if (length == null || length <= 0.0 || angle == null) null else {
+                                        val radians = Math.toRadians(angle)
+                                        Offset(first.x + (length * PX_PER_METER * cos(radians)).toFloat(),
+                                            first.y - (length * PX_PER_METER * sin(radians)).toFloat())
+                                    }
+                                }
+                                "CIRCLE" -> {
+                                    val radius = cadInputLength.toDoubleOrNull()
+                                    if (radius == null || radius <= 0.0) null
+                                    else Offset(first.x + (radius * PX_PER_METER).toFloat(), first.y)
+                                }
+                                "RECTANGLE" -> {
+                                    val width = cadInputWidth.toDoubleOrNull()
+                                    val height = cadInputHeight.toDoubleOrNull()
+                                    if (width == null || height == null || width <= 0.0 || height <= 0.0) null
+                                    else Offset(first.x + (width * PX_PER_METER).toFloat(), first.y - (height * PX_PER_METER).toFloat())
+                                }
+                                else -> null
+                            }
+                            if (next == null) {
+                                status = "قيمة القياس غير صحيحة. أدخل أرقاماً موجبة وتأكد من الزاوية."
+                            } else {
+                                when (mode) {
+                                    "LINE", "POLYLINE" -> cadDraft = cadDraft + next
+                                    "CIRCLE", "RECTANGLE" -> cadDraft = listOf(first, next)
+                                }
+                                status = "$mode: تم إنشاء النقطة بالقياس الرقمي. اضغط ✓ للحفظ أو × للإلغاء."
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("APPLY PRECISE MEASUREMENT") }
+                    Text("حدد نقطة البداية باللمس، ثم أدخل القياس. LINE/POLYLINE: الزاوية من المحور الأفقي عكس عقارب الساعة.", color = Color.LightGray, fontSize = 10.sp)
+                }
             }
             if (selectedCadTab == "COLOR") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
