@@ -3281,7 +3281,7 @@ private object DxfKmlImporter {
                     }
                 }
             }
-            if(points.size>=2) output.add(ImportedPath(layer,points))
+            if(points.size>=2) output.add(ImportedPath(layer,points,record.firstOrNull { it.code == 62 }?.value?.toIntOrNull()))
             index++
         }
         return output
@@ -3763,7 +3763,7 @@ private object DxfKmlImporter {
                 if (pts.size >= 2) {
                     val length = pts.zipWithNext().sumOf { (a, b) -> hypot(b.first - a.first, b.second - a.second) }
                     val isPipeGeometry = isPipeLayerName(layer)
-                    if (length.isFinite() && length > 0.0 && length < 100000000.0) drawingPaths += ImportedPath(layer, pts.toList())
+                    if (length.isFinite() && length > 0.0 && length < 100000000.0) drawingPaths += ImportedPath(layer, pts.toList(), e.firstOrNull { it.code == 62 }?.value?.toIntOrNull())
                     if (isPipeGeometry && length.isFinite() && length > 0.0 && length < 100000000.0) {
                         layerLengths[layer] = (layerLengths[layer] ?: 0.0) + length
                         importedPaths += ImportedPath(layer, pts.toList())
