@@ -3338,30 +3338,32 @@ private object DxfKmlImporter {
             definition.records.forEach { child ->
                 val childType = child.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: return@forEach
                 val coordinateCodes = mapOf(10 to 20, 11 to 21, 12 to 22, 13 to 23, 14 to 24)
-                val transformed = child.map { pair ->
-                    val yCode = coordinateCodes[pair.code]
-                    if (yCode == null) pair else {
-                        val x = pair.value.toDoubleOrNull()
-                        val y = child.firstOrNull { it.code == yCode }?.value?.toDoubleOrNull()
-                        if (x == null || y == null) pair else {
-                            val localX = (x - definition.baseX) * sx
-                            val localY = (y - definition.baseY) * sy
-                            PairCode(pair.code, (tx + localX * cs - localY * sn).toString())
-                        }
+                val transformed = child.toMutableList()
+                // Pair each occurrence of an X coordinate with the corresponding
+                // occurrence of its Y coordinate. Using firstOrNull here reused the
+                // first vertex for every later vertex in a block, collapsing geometry.
+                coordinateCodes.forEach { (xCode, yCode) ->
+                    val xIndices = child.indices.filter { child[it].code == xCode }
+                    val yIndices = child.indices.filter { child[it].code == yCode }
+                    xIndices.zip(yIndices).forEach { (xIndex, yIndex) ->
+                        val x = child[xIndex].value.toDoubleOrNull() ?: return@forEach
+                        val y = child[yIndex].value.toDoubleOrNull() ?: return@forEach
+                        val localX = (x - definition.baseX) * sx
+                        val localY = (y - definition.baseY) * sy
+                        transformed[xIndex] = PairCode(
+                            xCode,
+                            (tx + localX * cs - localY * sn).toString()
+                        )
+                        transformed[yIndex] = PairCode(
+                            yCode,
+                            (ty + localX * sn + localY * cs).toString()
+                        )
                     }
-                }.map { pair ->
-                    val xCode = coordinateCodes.entries.firstOrNull { it.value == pair.code }?.key
-                    if (xCode == null) pair else {
-                        val x = child.firstOrNull { it.code == xCode }?.value?.toDoubleOrNull()
-                        val y = pair.value.toDoubleOrNull()
-                        if (x == null || y == null) pair else {
-                            val localX = (x - definition.baseX) * sx
-                            val localY = (y - definition.baseY) * sy
-                            PairCode(pair.code, (ty + localX * sn + localY * cs).toString())
-                        }
+                }
+                transformed.indices.forEach { index ->
+                    if (transformed[index].code == 8 && transformed[index].value == "0") {
+                        transformed[index] = PairCode(8, insertLayer)
                     }
-                }.map { pair ->
-                    if (pair.code == 8 && pair.value == "0") PairCode(8, insertLayer) else pair
                 }
                 expandedBlocks.add(listOf(PairCode(0, childType)) + transformed.drop(1))
             }
