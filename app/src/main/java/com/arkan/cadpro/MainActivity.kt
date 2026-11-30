@@ -521,30 +521,50 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
 
     val importScope = rememberCoroutineScope()
 
+    suspend fun importDxfInStages(raw: String, fileName: String) {
+        importedDxfRaw = raw
+        dxfFileName = fileName
+        importedKml = null
+        importedPaths = emptyList()
+        importedManholes = emptyList()
+        importedTextLabels = emptyList()
+        importedLayerLengths = emptyMap()
+        importedDiameterLengths = emptyMap()
+        importedUnclassifiedGeometryLength = 0.0
+        // Fast preview is displayed first; the heavier sewer/KML analysis follows off the UI thread.
+        val preview = withContext(Dispatchers.Default) { DxfKmlImporter.preview(raw) }
+        importedDrawingPaths = preview
+        importedSummary = "عرض أولي للرسم؛ جارٍ تحليل شبكة المجاري..."
+        viewZoom = 1f
+        viewPanX = 0f
+        viewPanY = 0f
+        status = "ظهر الرسم الأولي؛ جارٍ استخراج المناهيل والكميات..."
+        val result = withContext(Dispatchers.Default) {
+            DxfKmlImporter.convert(raw, utmZone.toIntOrNull() ?: 38)
+        }
+        importedKml = result.kml
+        importedSummary = result.summary
+        importedLayerLengths = result.layerLengths
+        importedManholeCount = result.manholeCount
+        importedManholes = result.manholes
+        importedPaths = result.paths
+        importedDrawingPaths = result.drawingPaths
+        importedTextLabels = result.textLabels
+        importedDiameterLengths = result.diameterLengths
+        importedUnclassifiedGeometryLength = result.unclassifiedGeometryLength
+        status = "اكتمل عرض الرسم وتحليل شبكة المجاري: " + result.summary
+    }
+
     val dxfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
+        if (uri != null) importScope.launch {
             try {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("تعذر قراءة الملف")
-                val converted = DxfKmlImporter.convert(raw, utmZone.toIntOrNull() ?: 38)
-                importedDxfRaw = raw
-                importedKml = converted.kml
-                importedSummary = converted.summary
-                importedLayerLengths = converted.layerLengths
-                importedManholeCount = converted.manholeCount
-                importedManholes = converted.manholes
-                importedPaths = converted.paths
-                importedDrawingPaths = converted.drawingPaths
-                importedTextLabels = converted.textLabels
-                // Each imported drawing has its own fit-to-canvas coordinates.
-                // Clear any zoom/pan left by the previously viewed drawing.
-                viewZoom = 1f
-                viewPanX = 0f
-                viewPanY = 0f
-                importedDiameterLengths = converted.diameterLengths
-                importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
-                dxfFileName = uri.lastPathSegment ?: "DXF"
-                status = "تم استيراد هندسة DXF: $importedSummary. نظام الإحداثيات المفترض WGS84 / UTM Zone ${utmZone}N."
-            } catch (e: Exception) { status = "تعذر فتح DXF: " + e.message }
+                status = "جارٍ قراءة ملف DXF..."
+                val raw = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("تعذر قراءة الملف")
+                }
+                importDxfInStages(raw, uri.lastPathSegment ?: "DXF")
+            } catch (e: Exception) { status = "تعذر فتح DXF: " + (e.message ?: e.javaClass.simpleName) }
         }
     }
 
@@ -552,40 +572,18 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
         if (uri == null) {
             status = "لم يتم اختيار ملف DWG."
         } else {
-            status = "تم اختيار ملف DWG؛ جارٍ نسخ الملف وتحويله وقراءة هندسته..."
+            status = "تم اختيار ملف DWG؛ جارٍ تحويله إلى DXF..."
             importScope.launch {
                 try {
-                    val importData = withContext(Dispatchers.IO) {
+                    val dxfText = withContext(Dispatchers.IO) {
                         val convertedFile = LibreDwgRunner.convertDwgToDxf(context, uri)
-                        check(convertedFile.isFile && convertedFile.length() > 0L) {
-                            "أداة التحويل لم تُنتج ملف DXF."
-                        }
-                        val dxfText = convertedFile.readText(Charsets.UTF_8)
-                        check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) {
-                            "ناتج المحوّل ليس DXF صالحاً أو لا يحتوي قسم ENTITIES."
-                        }
-                        dxfText to DxfKmlImporter.convert(dxfText, utmZone.toIntOrNull() ?: 38)
+                        check(convertedFile.isFile && convertedFile.length() > 0L) { "أداة التحويل لم تُنتج ملف DXF." }
+                        convertedFile.readText(Charsets.UTF_8)
                     }
-                    val dxfText = importData.first
-                    val converted = importData.second
-                    importedDxfRaw = dxfText
-                    importedKml = converted.kml
-                    importedSummary = converted.summary
-                    importedLayerLengths = converted.layerLengths
-                    importedManholeCount = converted.manholeCount
-                    importedManholes = converted.manholes
-                    importedPaths = converted.paths
-                    importedDrawingPaths = converted.drawingPaths
-                    importedTextLabels = converted.textLabels
-                // Each imported drawing has its own fit-to-canvas coordinates.
-                // Clear any zoom/pan left by the previously viewed drawing.
-                viewZoom = 1f
-                viewPanX = 0f
-                viewPanY = 0f
-                    importedDiameterLengths = converted.diameterLengths
-                    importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
-                    dxfFileName = uri.lastPathSegment ?: "DWG"
-                    status = "اكتمل استيراد DWG: " + converted.summary
+                    check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) {
+                        "ناتج المحوّل ليس DXF صالحاً أو لا يحتوي قسم ENTITIES."
+                    }
+                    importDxfInStages(dxfText, uri.lastPathSegment ?: "DWG")
                 } catch (e: Throwable) {
                     status = "فشل استيراد DWG: " + (e.message ?: e.javaClass.simpleName)
                 }
@@ -605,32 +603,13 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     val isDwg = mime.contains("dwg") || pathName.endsWith(".dwg")
                     val isDxf = mime.contains("dxf") || pathName.endsWith(".dxf")
                     check(isDwg || isDxf || mime == "application/octet-stream") { "صيغة الملف الوارد غير مدعومة. اختر ملف DWG أو DXF." }
-                    val converted = withContext(Dispatchers.IO) {
-                        val dxfText = if (isDwg) {
-                            LibreDwgRunner.convertDwgToDxf(context, uri).readText(Charsets.UTF_8)
-                        } else {
-                            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("تعذر قراءة ملف DXF.")
-                        }
-                        check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) { "الملف لا يحتوي على رسم DXF صالح." }
-                        dxfText to DxfKmlImporter.convert(dxfText, utmZone.toIntOrNull() ?: 38)
+                    val dxfText = withContext(Dispatchers.IO) {
+                        if (isDwg) LibreDwgRunner.convertDwgToDxf(context, uri).readText(Charsets.UTF_8)
+                        else context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: error("تعذر قراءة ملف DXF.")
                     }
-                    importedDxfRaw = converted.first
-                    importedKml = converted.second.kml
-                    importedSummary = converted.second.summary
-                    importedLayerLengths = converted.second.layerLengths
-                    importedManholeCount = converted.second.manholeCount
-                    importedManholes = converted.second.manholes
-                    importedPaths = converted.second.paths
-                    importedDrawingPaths = converted.second.drawingPaths
-                    importedTextLabels = converted.second.textLabels
-                    // Reset the previous viewport so the imported drawing's extents fit immediately.
-                    viewZoom = 1f
-                    viewPanX = 0f
-                    viewPanY = 0f
-                    importedDiameterLengths = converted.second.diameterLengths
-                    importedUnclassifiedGeometryLength = converted.second.unclassifiedGeometryLength
-                    dxfFileName = uri.lastPathSegment ?: if (isDwg) "DWG" else "DXF"
-                    status = "تم فتح ملف الرسم الوارد بنجاح: " + converted.second.summary
+                    check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) { "الملف لا يحتوي على رسم DXF صالح." }
+                    importDxfInStages(dxfText, uri.lastPathSegment ?: if (isDwg) "DWG" else "DXF")
                 } catch (e: Throwable) {
                     status = "تعذر فتح الملف الوارد: " + (e.message ?: e.javaClass.simpleName)
                 }
@@ -3197,7 +3176,8 @@ private object DxfKmlImporter {
         var index = 0
         while (index < records.size) {
             val record = records[index]
-            val type = record.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: run { index++; continue }
+            val type = record.firstOrNull()?.value?.uppercase(Locale.ROOT)
+            if (type == null) { index++; continue }
             val layer = record.firstOrNull { it.code == 8 }?.value ?: "0"
             val points = mutableListOf<Pair<Double, Double>>()
             fun value(code: Int) = record.firstOrNull { it.code == code }?.value?.toDoubleOrNull()
