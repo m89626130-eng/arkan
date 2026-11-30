@@ -3633,11 +3633,11 @@ private object DxfKmlImporter {
         }
         // Repeated INSERTs at the same coordinate should not create stacked markers.
         val uniqueStructurePositions = mutableListOf<DxfPosition>()
+        val occupiedStructureCells = HashSet<Pair<Long, Long>>()
         structurePositions.forEach { candidate ->
-            val alreadyPresent = uniqueStructurePositions.any { existing ->
-                hypot(existing.east - candidate.east, existing.north - candidate.north) <= 0.02
-            }
-            if (!alreadyPresent) uniqueStructurePositions.add(candidate)
+            val cell = (kotlin.math.round(candidate.east / 0.02).toLong()) to
+                (kotlin.math.round(candidate.north / 0.02).toLong())
+            if (occupiedStructureCells.add(cell)) uniqueStructurePositions.add(candidate)
         }
         val labels = entities.filter { e ->
             val type = e.firstOrNull()?.value.orEmpty().uppercase(Locale.ROOT)
@@ -3658,10 +3658,23 @@ private object DxfKmlImporter {
                 diameterLengths[diameter] = (diameterLengths[diameter] ?: 0.0) + length
             }
         }
+        // Assign each source annotation to its nearest manhole only once. This prevents
+        // adjacent manholes from inheriting each other's H / GL / INV values.
+        val labelsByManhole = Array(uniqueStructurePositions.size) { mutableListOf<Pair<DxfLabel, Double>>() }
+        labels.forEach { label ->
+            var nearestIndex = -1
+            var nearestDistance = Double.POSITIVE_INFINITY
+            uniqueStructurePositions.forEachIndexed { idx, position ->
+                val distance = hypot(label.east - position.east, label.north - position.north)
+                if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = idx }
+            }
+            if (nearestIndex >= 0 && nearestDistance <= 8.0) {
+                labelsByManhole[nearestIndex].add(label to nearestDistance)
+            }
+        }
         val importedManholes = uniqueStructurePositions.mapIndexed { index, pos ->
             // Preserve source annotation and independently extract H, GL and INV/LI.
-            val nearbyLabels = labels.map { it to hypot(it.east - pos.east, it.north - pos.north) }
-                .filter { it.second <= 8.0 }.sortedBy { it.second }.map { it.first }
+            val nearbyLabels = labelsByManhole[index].sortedBy { it.second }.map { it.first }
             val annotation = nearbyLabels.joinToString("\n") { it.text }
             val nearestStructure = nearbyLabels.firstOrNull { it.text.contains("STRUCTURE", true) || Regex("""(?i)\bMH[-_ ]?\w*""").containsMatchIn(it.text) }
             fun annotationValue(pattern: Regex): Double? = nearbyLabels.asSequence()
