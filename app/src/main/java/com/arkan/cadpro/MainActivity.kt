@@ -163,6 +163,7 @@ private fun arcCenterSweep(points: List<Offset>): Triple<Double,Double,Double>? 
     return Triple(cx,cy,sweep)
 }
 private data class ImportedPath(val layer: String, val points: List<Pair<Double, Double>>)
+private data class ImportedText(val easting: Double, val northing: Double, val text: String, val height: Double = 2.5)
 private fun isPipeLayerName(layer: String): Boolean =
     Regex("(?i)(PIPE|SEWER|SWR|SSWR|DRAIN|STORM|RAIN|WASTE|GRAVITY|250|315|400|500|600|700|مجرى|انبوب|أنبوب|صرف|مجاري|امطار|أمطار)").containsMatchIn(layer)
 
@@ -190,7 +191,7 @@ private fun connectedManholes(pipe: Pipe, manholes: List<Manhole>): Pair<Manhole
     return if (start.id != end.id && start.invertLevel != null && end.invertLevel != null) start to end else null
 }
 
-private data class Manhole(val id: String, val point: Offset, val depth: Double, val length: Double, val width: Double, val northing: Double, val easting: Double, val altitude: Double = 0.0, val groundLevel: Double? = null, val invertLevel: Double? = null, val coordinatesKnown: Boolean = true, val manualType: String? = null) {
+private data class Manhole(val id: String, val point: Offset, val depth: Double, val length: Double, val width: Double, val northing: Double, val easting: Double, val altitude: Double = 0.0, val groundLevel: Double? = null, val invertLevel: Double? = null, val coordinatesKnown: Boolean = true, val manualType: String? = null, val rawAnnotation: String = "") {
     val type: String get() = manualType ?: when { depth <= 0.0 -> "غير معروف"; depth <= 1.70 -> "AS"; depth <= 3.00 -> "BS"; depth <= 4.00 -> "CS"; else -> "CD" }
     val isCircular: Boolean get() = depth >= 1.70
     val excavation: Double get() = if (isCircular) kotlin.math.PI * (length / 2.0) * (length / 2.0) * depth else length * width * depth
@@ -371,6 +372,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
     var importedManholeCount by remember { mutableStateOf(0) }
     var importedManholes by remember { mutableStateOf(listOf<Manhole>()) }
     var importedPaths by remember { mutableStateOf(listOf<ImportedPath>()) }
+    var importedDrawingPaths by remember { mutableStateOf(listOf<ImportedPath>()) }
+    var importedTextLabels by remember { mutableStateOf(listOf<ImportedText>()) }
     var importedDiameterLengths by remember { mutableStateOf<Map<Int, Double>>(emptyMap()) }
     var importedUnclassifiedGeometryLength by remember { mutableStateOf(0.0) }
     var longitude by remember { mutableStateOf("46.257") }
@@ -438,13 +441,19 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
         var maxE = Double.NEGATIVE_INFINITY
         var minN = Double.POSITIVE_INFINITY
         var maxN = Double.NEGATIVE_INFINITY
-        importedPaths.forEach { path ->
+        importedDrawingPaths.forEach { path ->
             path.points.forEach { point ->
                 if (point.first < minE) minE = point.first
                 if (point.first > maxE) maxE = point.first
                 if (point.second < minN) minN = point.second
                 if (point.second > maxN) maxN = point.second
             }
+        }
+        importedTextLabels.forEach { label ->
+            if (label.easting < minE) minE = label.easting
+            if (label.easting > maxE) maxE = label.easting
+            if (label.northing < minN) minN = label.northing
+            if (label.northing > maxN) maxN = label.northing
         }
         importedManholes.forEach { mh ->
             if (mh.easting < minE) minE = mh.easting
@@ -3092,6 +3101,8 @@ private object DxfKmlImporter {
         val manholeCount: Int,
         val manholes: List<Manhole>,
         val paths: List<ImportedPath>,
+        val drawingPaths: List<ImportedPath>,
+        val textLabels: List<ImportedText>,
         val diameterLengths: Map<Int, Double>,
         val unclassifiedGeometryLength: Double
     )
@@ -3421,6 +3432,7 @@ private object DxfKmlImporter {
         var pipeCount = 0
         val layerLengths = mutableMapOf<String, Double>()
         val importedPaths = mutableListOf<ImportedPath>()
+        val drawingPaths = mutableListOf<ImportedPath>()
         // Use named pipe layers to exclude site boundaries and decorative geometry from pipe quantities.
         val hasNamedPipeLayers = entities.any { entity ->
             val type = entity.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: ""
@@ -3474,16 +3486,18 @@ private object DxfKmlImporter {
             }
         }
         val importedManholes = uniqueStructurePositions.mapIndexed { index, pos ->
-            // Only associate nearby annotation labels; never reuse a distant label for every manhole.
-            val nearestStructure = labels.filter { it.text.contains("STRUCTURE", true) }
-                .map { it to hypot(it.east - pos.east, it.north - pos.north) }
-                .filter { it.second <= 8.0 }.minByOrNull { it.second }?.first
-            val nearestDepth = labels.filter { Regex("""(?i)h\s*:\s*[-+]?\d+(?:\.\d+)?""").containsMatchIn(it.text) }
-                .map { it to hypot(it.east - pos.east, it.north - pos.north) }
-                .filter { it.second <= 8.0 }.minByOrNull { it.second }?.first
+            // Preserve source annotation and independently extract H, GL and INV/LI.
+            val nearbyLabels = labels.map { it to hypot(it.east - pos.east, it.north - pos.north) }
+                .filter { it.second <= 8.0 }.sortedBy { it.second }.map { it.first }
+            val annotation = nearbyLabels.joinToString("\n") { it.text }
+            val nearestStructure = nearbyLabels.firstOrNull { it.text.contains("STRUCTURE", true) || Regex("""(?i)\bMH[-_ ]?\w*""").containsMatchIn(it.text) }
+            fun annotationValue(pattern: Regex): Double? = nearbyLabels.asSequence()
+                .mapNotNull { pattern.find(it.text)?.groupValues?.getOrNull(1)?.toDoubleOrNull() }.firstOrNull()
             val extractedId = nearestStructure?.text?.let { Regex("""\(([^)]+)\)""").find(it)?.groupValues?.getOrNull(1) }
-            val extractedDepth = nearestDepth?.text?.let { Regex("""(?i)h\s*:\s*([-+]?\d+(?:\.\d+)?)""").find(it)?.groupValues?.getOrNull(1)?.toDoubleOrNull() } ?: 0.0
-            Manhole(extractedId?.let { "MH-$it" } ?: "MH-%02d".format(Locale.US, index + 1), Offset.Zero, extractedDepth, if (extractedDepth >= 1.70) 0.7318 else 1.10, if (extractedDepth >= 1.70) 0.7318 else 0.70, pos.north, pos.east, pos.alt, coordinatesKnown = false)
+            val extractedDepth = annotationValue(Regex("""(?i)\bH\s*[:=]\s*([-+]?\d+(?:\.\d+)?)""")) ?: 0.0
+            val extractedGl = annotationValue(Regex("""(?i)\bGL\s*[:=]\s*([-+]?\d+(?:\.\d+)?)"""))
+            val extractedInv = annotationValue(Regex("""(?i)\b(?:INV|LI)\s*[:=]\s*([-+]?\d+(?:\.\d+)?)"""))
+            Manhole(extractedId?.let { "MH-$it" } ?: "MH-%02d".format(Locale.US, index + 1), Offset.Zero, extractedDepth, if (extractedDepth >= 1.70) 0.7318 else 1.10, if (extractedDepth >= 1.70) 0.7318 else 0.70, pos.north, pos.east, pos.alt, groundLevel = extractedGl, invertLevel = extractedInv, coordinatesKnown = false, rawAnnotation = annotation)
         }
         importedManholes.forEach { mh ->
             val geo = utmToWgs84(mh.easting, mh.northing, mh.altitude, zone)
@@ -3491,6 +3505,14 @@ private object DxfKmlImporter {
             placemarks.append("<Placemark><name>$safeName</name><Point><coordinates>${fmt(geo.lon)},${fmt(geo.lat)},${fmt(geo.alt)}</coordinates></Point></Placemark>")
         }
         val mhCount = importedManholes.size
+        val importedTextLabels = entities.filter { e -> e.firstOrNull()?.value.orEmpty().uppercase(Locale.ROOT) in setOf("TEXT", "MTEXT", "ATTRIB", "ATTDEF") }.mapNotNull { e ->
+            val east = e.firstOrNull { it.code == 10 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
+            val north = e.firstOrNull { it.code == 20 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
+            val value = e.filter { it.code == 3 || it.code == 1 }.joinToString("").replace("\\\\P", "\\n").trim()
+            if (value.isBlank()) return@mapNotNull null
+            val height = e.firstOrNull { it.code == 40 }?.value?.toDoubleOrNull()?.coerceAtLeast(0.1) ?: 2.5
+            ImportedText(east, north, value, height)
+        }
         for (e in entities) {
             val type = e.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: continue
             val layer = e.firstOrNull { it.code == 8 }?.value ?: ""
@@ -3570,7 +3592,8 @@ private object DxfKmlImporter {
                 }
                 if (pts.size >= 2) {
                     val length = pts.zipWithNext().sumOf { (a, b) -> hypot(b.first - a.first, b.second - a.second) }
-                    val isPipeGeometry = !hasNamedPipeLayers || isPipeLayerName(layer)
+                    val isPipeGeometry = isPipeLayerName(layer)
+                    if (length.isFinite() && length > 0.0 && length < 100000000.0) drawingPaths += ImportedPath(layer, pts.toList())
                     if (isPipeGeometry && length.isFinite() && length > 0.0 && length < 100000000.0) {
                         layerLengths[layer] = (layerLengths[layer] ?: 0.0) + length
                         importedPaths += ImportedPath(layer, pts.toList())
@@ -3585,11 +3608,7 @@ private object DxfKmlImporter {
             }
         }
         val entityTypes = entities.mapNotNull { it.firstOrNull()?.value?.uppercase(Locale.ROOT) }.groupingBy { it }.eachCount().toSortedMap()
-        require(pipeCount > 0 || mhCount > 0) {
-            "تمت قراءة قسم ENTITIES (" + entities.size + " عنصر) لكن لم تُستخرج هندسة مدعومة. الأنواع الموجودة: " +
-                entityTypes.entries.joinToString { it.key + "=" + it.value } +
-                ". يدعم LINE وLWPOLYLINE وPOLYLINE وCIRCLE وARC وELLIPSE وSPLINE؛ ويتطلب INSERT تسمية بلوك/طبقة منهول."
-        }
+        // A normal CAD drawing is valid even when it contains no sewer network entities.
         val kml = """<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ARKAN Sewer Network</name>$placemarks</Document></kml>"""
         val geometricCenterlineLength = layerLengths.values.sum()
@@ -3602,6 +3621,8 @@ private object DxfKmlImporter {
             mhCount,
             importedManholes,
             importedPaths,
+            drawingPaths,
+            importedTextLabels,
             diameterLengths,
             unclassifiedGeometryLength
         )
