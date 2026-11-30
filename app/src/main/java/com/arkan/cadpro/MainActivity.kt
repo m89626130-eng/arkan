@@ -1746,13 +1746,11 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     val cx=(minX+maxX)/2f; val cy=(minY+maxY)/2f
                     // Keep contextual handles in a stable vertical stack directly above REPORT.
                     // They are screen controls, not geometry: zooming/panning the drawing must not move them.
-                    val centerX=cx*viewZoom+viewPanX; val centerY=cy*viewZoom+viewPanY
                     val density=context.resources.displayMetrics.density
-                    val handleX=8f*density
-                    val handleY=context.resources.displayMetrics.heightPixels.toFloat()-190f*density
                     val handlePx=42f*density
                     Box(
-                        Modifier.offset { IntOffset(handleX.roundToInt(),(handleY-handlePx/2).roundToInt()) }
+                        Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                            .offset(x=50.dp,y=(-150).dp)
                             .size(42.dp)
                             .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
                             .border(2.dp,Color(0xFFFF9800),androidx.compose.foundation.shape.CircleShape)
@@ -1793,7 +1791,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         contentAlignment=androidx.compose.ui.Alignment.Center
                     ) { Text("↻",color=Color(0xFFFFC857),fontSize=25.sp) }
                     Box(
-                        Modifier.offset { IntOffset(handleX.roundToInt(),(handleY-handlePx/2-48f*density).roundToInt()) }
+                        Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                            .offset(x=50.dp,y=(-102).dp)
                             .size(42.dp)
                             .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
                             .border(2.dp,Color(0xFFFFC857),androidx.compose.foundation.shape.CircleShape)
