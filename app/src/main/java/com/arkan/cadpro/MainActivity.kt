@@ -1331,10 +1331,15 @@ private fun ArkanApp() {
                     // changing its saved layer or original drawing color.
                     val isSelected = selectedCadEntity?.let { cadEntities.getOrNull(it) == entity } == true
                     val entityColor = if (isSelected) Color(0xFFFF3030) else cadEntityColor(entity)
+                    val entityPathEffect = when (entity.lineType) {
+                        "DASHED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 9f))
+                        "DOTTED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, 7f))
+                        else -> null
+                    }
                     when (entity.type) {
-                        "LINE" -> if (entity.points.size >= 2) drawLine(entityColor, entity.points[0], entity.points[1], 2f)
+                        "LINE" -> if (entity.points.size >= 2) drawLine(entityColor, entity.points[0], entity.points[1], 2f, pathEffect = entityPathEffect)
                         "POLYLINE" -> renderedPolylinePaths[entity]?.let { path ->
-                            drawPath(path, entityColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                            drawPath(path, entityColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = entityPathEffect))
                         }
                         "CIRCLE" -> if (entity.points.size >= 2) {
                             val c = entity.points[0]; val edge = entity.points[1]
@@ -1342,11 +1347,11 @@ private fun ArkanApp() {
                         }
                         "RECTANGLE" -> if (entity.points.size >= 2) {
                             val a = entity.points[0]; val b = entity.points[1]
-                            drawRect(entityColor, topLeft = Offset(minOf(a.x,b.x), minOf(a.y,b.y)), size = androidx.compose.ui.geometry.Size(kotlin.math.abs(b.x-a.x), kotlin.math.abs(b.y-a.y)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                            drawRect(entityColor, topLeft = Offset(minOf(a.x,b.x), minOf(a.y,b.y)), size = androidx.compose.ui.geometry.Size(kotlin.math.abs(b.x-a.x), kotlin.math.abs(b.y-a.y)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = entityPathEffect))
                         }
                         "ARC" -> {
                             val pts = renderedArcPoints[entity].orEmpty()
-                            pts.zipWithNext().forEach { (a,b) -> drawLine(entityColor, a, b, 2f) }
+                            pts.zipWithNext().forEach { (a,b) -> drawLine(entityColor, a, b, 2f, pathEffect = entityPathEffect) }
                         }
                         "MEASURE_DIMENSION" -> if (entity.points.size >= 2) {
                             val a = entity.points[0]; val b = entity.points[1]
