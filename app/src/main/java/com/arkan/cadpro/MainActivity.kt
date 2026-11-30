@@ -1516,7 +1516,7 @@ private fun ArkanApp() {
             Box(Modifier.fillMaxSize()) {
                 // Contextual drawing actions share one horizontal row with the single REPORT button.
                 Row(
-                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd)
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomRight)
                         .padding(end = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
