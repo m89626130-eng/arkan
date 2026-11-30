@@ -1756,15 +1756,14 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
                             .border(2.dp,Color(0xFFFF9800),androidx.compose.foundation.shape.CircleShape)
                             .pointerInput(handleIndex, viewZoom, viewPanX, viewPanY) {
-                                var dragX=0f; var dragY=0f; var previousAngle=0.0
-                                detectDragGestures(onDragStart={
-                                    dragX=0f; dragY=0f
-                                    previousAngle=atan2((centerY-centerY).toDouble(),(rightX-centerX).toDouble())
+                                var previousAngle=0.0
+                                detectDragGestures(onDragStart={ start ->
+                                    previousAngle=atan2((start.y-size.height/2f).toDouble(),(start.x-size.width/2f).toDouble())
                                     activeSelectionAction="ROTATE"
                                     status="اسحب مقبض التدوير حول العنصر حتى 360 درجة."
                                 },onDrag={ change,amount ->
-                                    change.consume(); dragX+=amount.x; dragY+=amount.y
-                                    val angle=atan2((startY+dragY-size.height/2f).toDouble(),(startX+dragX-size.width/2f).toDouble())
+                                    change.consume()
+                                    val angle=atan2((change.position.y-size.height/2f).toDouble(),(change.position.x-size.width/2f).toDouble())
                                     var delta=Math.toDegrees(angle-previousAngle)
                                     if(delta>180.0) delta-=360.0
                                     if(delta< -180.0) delta+=360.0
