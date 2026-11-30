@@ -415,7 +415,8 @@ private fun ArkanApp() {
     val diameterUnclassifiedLength = importedUnclassifiedGeometryLength
     val trenchVolume = effectivePipeLength * (trenchWidth.toDoubleOrNull() ?: 0.0) * (trenchDepth.toDoubleOrNull() ?: 0.0)
 
-    // Automatic OSNAP: endpoints, corners, midpoints, circle centers and intersections.
+    // Enhanced OSNAP: endpoints, vertices, rectangle corners, circle centers,
+    // segment midpoints, perpendicular projections and finite segment intersections.
     fun snapCadPoint(raw: Offset): Offset {
         val candidates = mutableListOf<Offset>()
         val segments = mutableListOf<Pair<Offset, Offset>>()
@@ -423,38 +424,64 @@ private fun ArkanApp() {
             val pts = entity.points
             when (entity.type) {
                 "RECTANGLE" -> if (pts.size >= 2) {
-                    val a=pts[0]; val b=pts[1]
-                    val corners=listOf(a,Offset(b.x,a.y),b,Offset(a.x,b.y))
+                    val a = pts[0]; val b = pts[1]
+                    val corners = listOf(a, Offset(b.x, a.y), b, Offset(a.x, b.y))
                     candidates.addAll(corners)
-                    for(i in corners.indices) segments.add(corners[i] to corners[(i+1)%corners.size])
+                    corners.indices.forEach { i -> segments.add(corners[i] to corners[(i + 1) % corners.size]) }
                 }
-                "CIRCLE" -> if(pts.size>=2) candidates.add(pts[0])
+                "CIRCLE" -> if (pts.size >= 2) {
+                    candidates.add(pts[0])
+                    val radius = hypot((pts[1].x - pts[0].x).toDouble(), (pts[1].y - pts[0].y).toDouble()).toFloat()
+                    if (radius > 0f) {
+                        candidates.addAll(listOf(
+                            Offset(pts[0].x + radius, pts[0].y), Offset(pts[0].x - radius, pts[0].y),
+                            Offset(pts[0].x, pts[0].y + radius), Offset(pts[0].x, pts[0].y - radius)
+                        ))
+                    }
+                }
                 else -> {
                     candidates.addAll(pts)
                     pts.zipWithNext().forEach { segments.add(it.first to it.second) }
+                    if (entity.type == "ARC") {
+                        val arc = arcPoints(pts, 64)
+                        candidates.addAll(arc)
+                        arc.zipWithNext().forEach { segments.add(it.first to it.second) }
+                    }
                 }
             }
-            if(entity.type=="ARC") candidates.addAll(arcPoints(pts,48))
         }
         pipes.forEach { candidates.add(it.a); candidates.add(it.b); segments.add(it.a to it.b) }
         manholes.forEach { candidates.add(it.point) }
-        segments.forEach { (a,b) -> candidates.add(Offset((a.x+b.x)/2f,(a.y+b.y)/2f)) }
-        for(i in segments.indices) for(j in i+1 until segments.size) {
-            val (a,b)=segments[i]; val (c,d)=segments[j]
-            val den=(a.x-b.x)*(c.y-d.y)-(a.y-b.y)*(c.x-d.x)
-            if(kotlin.math.abs(den)>1e-5f) {
-                val t=((a.x-c.x)*(c.y-d.y)-(a.y-c.y)*(c.x-d.x))/den
-                val u=-((a.x-b.x)*(a.y-c.y)-(a.y-b.y)*(a.x-c.x))/den
-                if(t in 0f..1f && u in 0f..1f) candidates.add(Offset(a.x+t*(b.x-a.x),a.y+t*(b.y-a.y)))
+
+        val snapRadius = 26f * context.resources.displayMetrics.density / viewZoom.coerceAtLeast(0.05f)
+        // Avoid quadratic intersection work on distant geometry.
+        val nearbySegments = segments.filter { (a, b) -> segmentDistance(raw, a, b) <= snapRadius * 2f }.take(1600)
+        nearbySegments.forEach { (a, b) ->
+            val dx = b.x - a.x; val dy = b.y - a.y
+            val len2 = dx * dx + dy * dy
+            if (len2 > 1e-6f) {
+                val t = (((raw.x - a.x) * dx + (raw.y - a.y) * dy) / len2).coerceIn(0f, 1f)
+                candidates.add(Offset(a.x + t * dx, a.y + t * dy))
+                candidates.add(Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f))
             }
         }
-        var best: Offset?=null
-        var bestD=Float.MAX_VALUE
-        candidates.forEach { p ->
-            val d=hypot((p.x-raw.x).toDouble(),(p.y-raw.y).toDouble()).toFloat()
-            if(d<bestD){bestD=d;best=p}
+        for (i in nearbySegments.indices) for (j in i + 1 until nearbySegments.size) {
+            val (a, b) = nearbySegments[i]
+            val (c, d) = nearbySegments[j]
+            val den = (a.x - b.x) * (c.y - d.y) - (a.y - b.y) * (c.x - d.x)
+            if (kotlin.math.abs(den) > 1e-5f) {
+                val t = ((a.x - c.x) * (c.y - d.y) - (a.y - c.y) * (c.x - d.x)) / den
+                val u = -((a.x - b.x) * (a.y - c.y) - (a.y - b.y) * (a.x - c.x)) / den
+                if (t in 0f..1f && u in 0f..1f) {
+                    candidates.add(Offset(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)))
+                }
+            }
         }
-        return if(best!=null && bestD*viewZoom<=18f*context.resources.displayMetrics.density) best!! else raw
+        val nearest = candidates.minByOrNull { p ->
+            hypot((p.x - raw.x).toDouble(), (p.y - raw.y).toDouble()).toFloat()
+        } ?: return raw
+        val distance = hypot((nearest.x - raw.x).toDouble(), (nearest.y - raw.y).toDouble()).toFloat()
+        return if (distance <= snapRadius) nearest else raw
     }
 
     val importScope = rememberCoroutineScope()
@@ -1280,7 +1307,8 @@ private fun ArkanApp() {
                             val dx = b.x-a.x; val dy = b.y-a.y
                             val length = hypot(dx.toDouble(),dy.toDouble()).toFloat().coerceAtLeast(1f)
                             val nx = -dy/length; val ny = dx/length
-                            val off = 8f
+                            // Keep the dimension line and its value visibly separated from the measured object.
+                            val off = 18f
                             val da = Offset(a.x+nx*off,a.y+ny*off); val db = Offset(b.x+nx*off,b.y+ny*off)
                             drawLine(entityColor,a,da,1f); drawLine(entityColor,b,db,1f); drawLine(entityColor,da,db,2f)
                             val arrow = 7f
@@ -1289,8 +1317,10 @@ private fun ArkanApp() {
                             drawLine(entityColor,db,Offset(db.x-(dx/length*arrow)+(nx*arrow*0.55f),db.y-(dy/length*arrow)+(ny*arrow*0.55f)),2f)
                             drawLine(entityColor,db,Offset(db.x-(dx/length*arrow)-(nx*arrow*0.55f),db.y-(dy/length*arrow)-(ny*arrow*0.55f)),2f)
                             val label = "%.2f m".format(Locale.US,length/PX_PER_METER)
-                            val paint = Paint().apply { color = entityColor.toArgb(); textSize = 15f; isAntiAlias = true; textAlign = Paint.Align.CENTER }
-                            drawContext.canvas.nativeCanvas.drawText(label,(da.x+db.x)/2f,(da.y+db.y)/2f-5f,paint)
+                            val labelX = (da.x + db.x) / 2f + nx * 18f
+                            val labelY = (da.y + db.y) / 2f + ny * 18f - 4f
+                            val paint = Paint().apply { color = entityColor.toArgb(); textSize = 15f; isAntiAlias = true; isSubpixelText = true; textAlign = Paint.Align.CENTER }
+                            drawContext.canvas.nativeCanvas.drawText(label,labelX,labelY,paint)
                         }
                         "DIM_RADIUS", "DIM_DIAMETER" -> if (entity.points.size >= 2) {
                             val center = entity.points[0]; val edge = entity.points[1]
