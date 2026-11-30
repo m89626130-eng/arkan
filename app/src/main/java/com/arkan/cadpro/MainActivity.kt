@@ -374,6 +374,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
     var importedPaths by remember { mutableStateOf(listOf<ImportedPath>()) }
     var importedDrawingPaths by remember { mutableStateOf(listOf<ImportedPath>()) }
     var importedTextLabels by remember { mutableStateOf(listOf<ImportedText>()) }
+    var selectedImportedManhole by remember { mutableStateOf<Manhole?>(null) }
     var importedDiameterLengths by remember { mutableStateOf<Map<Int, Double>>(emptyMap()) }
     var importedUnclassifiedGeometryLength by remember { mutableStateOf(0.0) }
     var longitude by remember { mutableStateOf("46.257") }
@@ -1040,12 +1041,31 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             }
                         }
                         mode == "SELECT" -> {
-                            val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap, cadEntities[it]) }
-                                ?.takeIf { cadEntityDistance(tap, cadEntities[it]) <= 28f }
-                            selectedCadEntity = hit
-                            activeSelectionAction = null
-                            status = if (hit != null) "تم تحديد ${cadEntities[hit].type}. اضغط DELETE للحذف أو المس مكاناً فارغاً لإلغاء التحديد."
-                                else "تم إلغاء تحديد العنصر."
+                            val bounds = importedBounds
+                            val importedHit = if (bounds != null && importedManholes.isNotEmpty()) {
+                                val minE=bounds[0]; val maxE=bounds[1]; val minN=bounds[2]; val maxN=bounds[3]
+                                val spanE=(maxE-minE).coerceAtLeast(0.01); val spanN=(maxN-minN).coerceAtLeast(0.01)
+                                val fit=minOf((size.width-36f)/spanE.toFloat(),(size.height-36f)/spanN.toFloat()).coerceAtLeast(0.0001f)
+                                val ox=(size.width-spanE.toFloat()*fit)/2f; val oy=(size.height-spanN.toFloat()*fit)/2f
+                                importedManholes.map { mh ->
+                                    val sx=ox+((mh.easting-minE)*fit).toFloat()
+                                    val sy=oy+((maxN-mh.northing)*fit).toFloat()
+                                    mh to hypot((worldTap.x-sx).toDouble(),(worldTap.y-sy).toDouble()).toFloat()
+                                }.filter { it.second <= 16f }.minByOrNull { it.second }?.first
+                            } else null
+                            if (importedHit != null) {
+                                selectedImportedManhole = importedHit
+                                selectedCadEntity = null
+                                status = "منهول ${importedHit.id} | E: ${"%.3f".format(Locale.US, importedHit.easting)} | N: ${"%.3f".format(Locale.US, importedHit.northing)}"
+                            } else {
+                                selectedImportedManhole = null
+                                val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap, cadEntities[it]) }
+                                    ?.takeIf { cadEntityDistance(tap, cadEntities[it]) <= 28f }
+                                selectedCadEntity = hit
+                                activeSelectionAction = null
+                                status = if (hit != null) "تم تحديد ${cadEntities[hit].type}. اضغط DELETE للحذف أو المس مكاناً فارغاً لإلغاء التحديد."
+                                    else "تم إلغاء تحديد العنصر."
+                            }
                         }
                         mode == "DELETE" -> {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
@@ -1426,7 +1446,16 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         }
                         importedManholes.forEach { mh ->
                             val p = screenPoint(mh.easting, mh.northing)
-                            drawCircle(Color(0xFFFFC857), 7f, p, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                            drawCircle(if (selectedImportedManhole?.id == mh.id) Color(0xFFFF9800) else Color(0xFFFFC857), if (selectedImportedManhole?.id == mh.id) 9f else 7f, p, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                        }
+                        selectedImportedManhole?.let { mh ->
+                            val p=screenPoint(mh.easting,mh.northing)
+                            val lines=listOf(mh.id,"E: %.3f".format(Locale.US,mh.easting),"N: %.3f".format(Locale.US,mh.northing))
+                            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.WHITE; textSize=14f }
+                            val width=lines.maxOf { paint.measureText(it) }+18f
+                            val top=android.graphics.RectF(p.x+12f,p.y-54f,p.x+12f+width,p.y+8f)
+                            drawContext.canvas.nativeCanvas.drawRoundRect(top,7f,7f,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.DKGRAY })
+                            lines.forEachIndexed { index,line -> drawContext.canvas.nativeCanvas.drawText(line,top.left+9f,top.top+18f+index*17f,paint) }
                         }
                     }
                 }
