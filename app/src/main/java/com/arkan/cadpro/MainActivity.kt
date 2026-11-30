@@ -1479,7 +1479,10 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             }
                             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.WHITE; textSize=14f }
                             val width=lines.maxOf { paint.measureText(it) }+18f
-                            val top=android.graphics.RectF(p.x+12f,p.y-54f,p.x+12f+width,p.y+8f)
+                            val height=lines.size*17f+12f
+                            val left=(p.x+12f).coerceAtMost(size.width-width-6f).coerceAtLeast(6f)
+                            val topY=(p.y-height-10f).coerceAtLeast(6f)
+                            val top=android.graphics.RectF(left,topY,left+width,topY+height)
                             drawContext.canvas.nativeCanvas.drawRoundRect(top,7f,7f,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.DKGRAY })
                             lines.forEachIndexed { index,line -> drawContext.canvas.nativeCanvas.drawText(line,top.left+9f,top.top+18f+index*17f,paint) }
                         }
