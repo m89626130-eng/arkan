@@ -1,6 +1,8 @@
 package com.arkan.cadpro
 
 import android.net.Uri
+import android.content.Intent
+import android.widget.Toast
 import android.os.Bundle
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -34,6 +37,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.OutputStream
@@ -90,7 +95,7 @@ private fun wgs84ToUtm(longitude: Double, latitude: Double, zone: Int): Pair<Dou
 }
 private data class Pipe(val a: Offset, val b: Offset, val layer: String)
 private data class CadLayer(val name: String, val color: Long, val visible: Boolean = true, val locked: Boolean = false)
-private data class CadEntity(val type: String, val points: List<Offset>, val layer: String = "0", val text: String = "", val color: Long? = null)
+private data class CadEntity(val type: String, val points: List<Offset>, val layer: String = "0", val text: String = "", val color: Long? = null, val lineType: String = "CONTINUOUS")
 private fun segmentDistance(p: Offset, a: Offset, b: Offset): Float {
     val dx=b.x-a.x; val dy=b.y-a.y
     val len2=dx*dx+dy*dy
@@ -139,6 +144,24 @@ private fun arcPoints(points: List<Offset>, steps: Int = 48): List<Offset> {
     val sweep=if(midSweep<=endSweep) endSweep else endSweep-2.0*PI
     return (0..steps).map { i -> val angle=start+sweep*i/steps; Offset((cx+radius*cos(angle)).toFloat(),(cy+radius*sin(angle)).toFloat()) }
 }
+private fun arcCenterSweep(points: List<Offset>): Triple<Double,Double,Double>? {
+    if(points.size!=3) return null
+    val a=points[0]; val m=points[1]; val b=points[2]
+    val d=2.0*(a.x.toDouble()*(m.y-b.y)+m.x.toDouble()*(b.y-a.y)+b.x.toDouble()*(a.y-m.y))
+    if(kotlin.math.abs(d)<1e-8) return null
+    val aa=a.x.toDouble()*a.x+a.y.toDouble()*a.y
+    val mm=m.x.toDouble()*m.x+m.y.toDouble()*m.y
+    val bb=b.x.toDouble()*b.x+b.y.toDouble()*b.y
+    val cx=(aa*(m.y-b.y)+mm*(b.y-a.y)+bb*(a.y-m.y))/d
+    val cy=(aa*(b.x-m.x)+mm*(a.x-b.x)+bb*(m.x-a.x))/d
+    val start=atan2(a.y-cy,a.x-cx)
+    val mid=atan2(m.y-cy,m.x-cx)
+    val end=atan2(b.y-cy,b.x-cx)
+    fun ccw(v:Double)=(v%(2.0*PI)+2.0*PI)%(2.0*PI)
+    val midSweep=ccw(mid-start); val endSweep=ccw(end-start)
+    val sweep=if(midSweep<=endSweep) endSweep else endSweep-2.0*PI
+    return Triple(cx,cy,sweep)
+}
 private data class ImportedPath(val layer: String, val points: List<Pair<Double, Double>>)
 private fun isPipeLayerName(layer: String): Boolean =
     Regex("(?i)(PIPE|SEWER|SWR|SSWR|DRAIN|STORM|RAIN|WASTE|GRAVITY|250|315|400|500|600|700|مجرى|انبوب|أنبوب|صرف|مجاري|امطار|أمطار)").containsMatchIn(layer)
@@ -174,12 +197,12 @@ private data class Manhole(val id: String, val point: Offset, val depth: Double,
 }
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { ArkanApp() } }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); val incoming = intent?.data.takeIf { intent?.action == Intent.ACTION_VIEW }; setContent { ArkanApp(incoming) } }
 }
 
 
 @Composable
-private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, selected: Boolean = false) {
+private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, selected: Boolean = false, activeTool: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.width(64.dp).height(70.dp),
@@ -190,8 +213,8 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
             contentColor = Color.White
         ),
         border = androidx.compose.foundation.BorderStroke(
-            if (selected) 1.5.dp else 0.dp,
-            if (selected) Color(0xFFF2C51A) else Color.Transparent
+            if (selected || activeTool) 1.5.dp else 0.dp,
+            if (selected) Color(0xFFF2C51A) else if (activeTool) Color(0xFF9E9E9E) else Color.Transparent
         )
     ) {
         Column(
@@ -202,22 +225,22 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
             Box(
                 modifier = Modifier.size(40.dp)
                     .background(
-                        if (selected) Color(0xFFF2C51A) else Color(0xFF0B3435),
+                        if (selected) Color(0xFFF2C51A) else if (activeTool) Color(0xFF777777) else Color(0xFF0B3435),
                         androidx.compose.foundation.shape.CircleShape
                     )
                     .then(
                         Modifier.border(
                             1.5.dp,
-                            if (selected) Color(0xFFFFDF70) else Color(0xFF9B8436),
+                            if (selected) Color(0xFFFFDF70) else if (activeTool) Color(0xFFD0D0D0) else Color(0xFF9B8436),
                             androidx.compose.foundation.shape.CircleShape
                         )
                     ),
                 contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Text(icon, color = Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
+                Text(icon, color = if (activeTool) Color(0xFFBDBDBD) else Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(2.dp))
-            Text(label, color = Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+            Text(label, color = if (activeTool) Color(0xFFBDBDBD) else Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -240,11 +263,12 @@ private fun ZoomCircleButton(symbol: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ArkanApp() {
+private fun ArkanApp(initialFileUri: Uri? = null) {
     val context = LocalContext.current
     var whiteCanvas by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("white_canvas", false)) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showOpenImportMenu by remember { mutableStateOf(false) }
     LaunchedEffect(whiteCanvas) {
         context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("white_canvas", whiteCanvas).apply()
@@ -264,10 +288,31 @@ private fun ArkanApp() {
     var showMeasureTools by remember { mutableStateOf(false) }
     var showDiameterTools by remember { mutableStateOf(false) }
     var showSewerNetworkTools by remember { mutableStateOf(false) }
+    var showEngineeringQuantities by remember { mutableStateOf(false) }
+    var roadLayerName by remember { mutableStateOf("BASE COURSE") }
+    var roadLength by remember { mutableStateOf("100") }
+    var roadWidth by remember { mutableStateOf("7") }
+    var roadThickness by remember { mutableStateOf("0.20") }
+    var roadLoosePercent by remember { mutableStateOf("5") }
+    var roadDensity by remember { mutableStateOf("2.2") }
+    var buildingName by remember { mutableStateOf("عمود C1") }
+    var buildingKind by remember { mutableStateOf("COLUMN") }
+    var buildingLength by remember { mutableStateOf("0.40") }
+    var buildingWidth by remember { mutableStateOf("0.40") }
+    var buildingHeight by remember { mutableStateOf("3.00") }
+    var rebarDiameter by remember { mutableStateOf("16") }
+    var rebarLength by remember { mutableStateOf("48") }
     var selectedCadTab by remember { mutableStateOf("DRAW") }
     var showSlopeDialog by remember { mutableStateOf(false) }
     var cadRedo by remember { mutableStateOf(listOf<CadEntity>()) }
     var cadEditSelection by remember { mutableStateOf<Int?>(null) }
+    var selectedCadEntity by remember { mutableStateOf<Int?>(null) }
+    var activeSelectionAction by remember { mutableStateOf<String?>(null) }
+    var showCadEntityEditDialog by remember { mutableStateOf(false) }
+    var cadEntityEditIndex by remember { mutableStateOf<Int?>(null) }
+    var cadEditPrimary by remember { mutableStateOf("") }
+    var cadEditSecondary by remember { mutableStateOf("") }
+    var cadEditPolyLengths by remember { mutableStateOf("") }
     var viewZoom by remember { mutableStateOf(1f) }
     var viewPanX by remember { mutableStateOf(0f) }
     var viewPanY by remember { mutableStateOf(0f) }
@@ -282,6 +327,10 @@ private fun ArkanApp() {
     var cadTextValue by remember { mutableStateOf("Text") }
     var cadStretchVertex by remember { mutableStateOf<Int?>(null) }
     var cadDraft by remember { mutableStateOf(listOf<Offset>()) }
+    var cadInputLength by remember { mutableStateOf("50") }
+    var cadInputAngle by remember { mutableStateOf("0") }
+    var cadInputWidth by remember { mutableStateOf("10") }
+    var cadInputHeight by remember { mutableStateOf("10") }
     var measureDraft by remember { mutableStateOf(listOf<Offset>()) }
     var measureLastResult by remember { mutableStateOf("") }
     var measureShowOnDrawing by remember { mutableStateOf(true) }
@@ -291,7 +340,7 @@ private fun ArkanApp() {
     var measureDeltaY by remember { mutableStateOf(0.0) }
     var showMeasurePanel by remember { mutableStateOf(false) }
     var manholes by remember { mutableStateOf(listOf<Manhole>()) }
-    var mode by remember { mutableStateOf("PIPE") }
+    var mode by remember { mutableStateOf("SELECT") }
     var pipeStart by remember { mutableStateOf<Offset?>(null) }
     var pipeLayer by remember { mutableStateOf("PIPE-250") }
     var targetSlopePercent by remember { mutableStateOf("0.50") }
@@ -304,7 +353,14 @@ private fun ArkanApp() {
     var showClearConfirm by remember { mutableStateOf(false) }
     var showKmlDialog by remember { mutableStateOf(false) }
     var showGeoDialog by remember { mutableStateOf(false) }
+    var referenceDrawingPoint by remember { mutableStateOf<Offset?>(null) }
+    var referenceDrawingPoint2 by remember { mutableStateOf<Offset?>(null) }
+    var referenceEasting2 by remember { mutableStateOf("") }
+    var referenceNorthing2 by remember { mutableStateOf("") }
+    var referenceCalibrationStep by remember { mutableIntStateOf(1) }
     var referenceEasting by remember { mutableStateOf("") }
+    val geoKeyboard = LocalSoftwareKeyboardController.current
+    val geoFocusManager = LocalFocusManager.current
     var referenceNorthing by remember { mutableStateOf("") }
     var utmZone by remember { mutableStateOf("38") }
     var dxfFileName by remember { mutableStateOf("لم يتم اختيار DXF") }
@@ -357,24 +413,20 @@ private fun ArkanApp() {
 
     fun finishPendingCadDraft() {
         val points = cadDraft
-        val completed = when (mode) {
-            "LINE" -> if (points.size >= 2) CadEntity("LINE", points.take(2), currentCadLayer) else null
-            "POLYLINE" -> if (points.size >= 2) CadEntity("POLYLINE", points, currentCadLayer) else null
-            "CIRCLE" -> if (points.size >= 2) CadEntity("CIRCLE", points.take(2), currentCadLayer) else null
-            "RECTANGLE" -> if (points.size >= 2) CadEntity("RECTANGLE", points.take(2), currentCadLayer) else null
-            "ARC" -> if (points.size >= 3) CadEntity("ARC", points.take(3), currentCadLayer) else null
-            else -> null
+        val completedEntities = when (mode) {
+            "LINE" -> points.zipWithNext().map { (a, b) -> CadEntity("LINE", listOf(a, b), currentCadLayer) }
+            "POLYLINE" -> if (points.size >= 2) listOf(CadEntity("POLYLINE", points, currentCadLayer)) else emptyList()
+            "CIRCLE" -> if (points.size >= 2) listOf(CadEntity("CIRCLE", points.take(2), currentCadLayer)) else emptyList()
+            "RECTANGLE" -> if (points.size >= 2) listOf(CadEntity("RECTANGLE", points.take(2), currentCadLayer)) else emptyList()
+            "ARC" -> if (points.size >= 3) listOf(CadEntity("ARC", points.take(3), currentCadLayer)) else emptyList()
+            else -> emptyList()
         }
-        if (completed != null) {
-            val dimensions = if (mode == "LINE" || mode == "POLYLINE") {
-                completed.points.zipWithNext().map { (a, b) ->
-                    CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                }
-            } else emptyList()
-            cadEntities = cadEntities + completed + dimensions
+        if (completedEntities.isNotEmpty()) {
+            // Segment lengths are preview-only while drawing; never store them as drawing entities.
+            cadEntities = cadEntities + completedEntities
             cadRedo = emptyList()
-            status = if (dimensions.isNotEmpty()) "تم حفظ شكل $mode مع ${dimensions.size} قياس دائم."
-                else "تم حفظ شكل $mode قبل الانتقال إلى EDIT."
+            status = if (mode == "LINE") "تم إنهاء الرسم وحفظ " + completedEntities.size + " مقطع LINE."
+                else "تم حفظ شكل $mode بدون إظهار قياسات الطول."
         }
         cadDraft = emptyList()
     }
@@ -517,6 +569,44 @@ private fun ArkanApp() {
         }
     }
 
+    // Handle drawings opened through Android's ACTION_VIEW file intent.
+    LaunchedEffect(initialFileUri) {
+        val uri = initialFileUri
+        if (uri != null) {
+            status = "جارٍ فتح الملف الوارد..."
+            importScope.launch {
+                try {
+                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+                    val pathName = (uri.lastPathSegment ?: "").lowercase(Locale.ROOT)
+                    val isDwg = mime.contains("dwg") || pathName.endsWith(".dwg")
+                    val isDxf = mime.contains("dxf") || pathName.endsWith(".dxf")
+                    check(isDwg || isDxf || mime == "application/octet-stream") { "صيغة الملف الوارد غير مدعومة. اختر ملف DWG أو DXF." }
+                    val converted = withContext(Dispatchers.IO) {
+                        val dxfText = if (isDwg) {
+                            LibreDwgRunner.convertDwgToDxf(context, uri).readText(Charsets.UTF_8)
+                        } else {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("تعذر قراءة ملف DXF.")
+                        }
+                        check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) { "الملف لا يحتوي على رسم DXF صالح." }
+                        dxfText to DxfKmlImporter.convert(dxfText, utmZone.toIntOrNull() ?: 38)
+                    }
+                    importedDxfRaw = converted.first
+                    importedKml = converted.second.kml
+                    importedSummary = converted.second.summary
+                    importedLayerLengths = converted.second.layerLengths
+                    importedManholeCount = converted.second.manholeCount
+                    importedManholes = converted.second.manholes
+                    importedPaths = converted.second.paths
+                    importedDiameterLengths = converted.second.diameterLengths
+                    importedUnclassifiedGeometryLength = converted.second.unclassifiedGeometryLength
+                    dxfFileName = uri.lastPathSegment ?: if (isDwg) "DWG" else "DXF"
+                    status = "تم فتح ملف الرسم الوارد بنجاح: " + converted.second.summary
+                } catch (e: Throwable) {
+                    status = "تعذر فتح الملف الوارد: " + (e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }
+    }
     val lispPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) { lispName = uri.lastPathSegment ?: "LSP file selected"; status = "تم اختيار ملف LISP. شغّله في AutoCAD المكتبي باستخدام APPLOAD." }
     }
@@ -667,21 +757,72 @@ private fun ArkanApp() {
     }
 
     val kmlSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri: Uri? ->
-        if (uri != null) try {
+        if (uri == null) {
+            status = "تم إلغاء اختيار مكان حفظ ملف KML؛ لم يُنشأ ملف."
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } else try {
+            status = "جارٍ إنشاء ملف KML وكتابته..."
             val selectedZone = utmZone.toIntOrNull() ?: 38
             require(selectedZone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
-            val convertedImportedKml = importedDxfRaw?.let { DxfKmlImporter.convert(it, selectedZone).kml } ?: importedKml
-            val manualNetwork = if (convertedImportedKml == null && manholes.isNotEmpty()) DxfKmlImporter.convertManual(manholes, pipes, selectedZone) else null
-            val lon = longitude.toDouble(); val lat = latitude.toDouble()
-            require(convertedImportedKml != null || manualNetwork != null || (lon in -180.0..180.0 && lat in -90.0..90.0))
-            val outputKml = convertedImportedKml ?: manualNetwork?.first ?: KmlPointWriter.point("ARKAN reference point", lon, lat)
-            context.contentResolver.openOutputStream(uri)?.use { OutputStreamWriter(it, Charsets.UTF_8).use { writer -> writer.write(outputKml) } }
-            status = when {
-                convertedImportedKml != null -> "تم تصدير شبكة CAD إلى KML وفق UTM Zone ${selectedZone}N."
-                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} مقطع أنبوب بإحداثيات UTM Zone ${utmZone}N."
-                else -> "تم حفظ نقطة KML المرجعية."
+
+            // Ignore stale/empty imported KML so a blank import cannot mask the live drawing.
+            val importedCandidate = importedDxfRaw?.let { DxfKmlImporter.convert(it, selectedZone).kml } ?: importedKml
+            val convertedImportedKml = importedCandidate?.takeIf {
+                it.isNotBlank() && it.contains("<Placemark", ignoreCase = true)
             }
-        } catch (e: Exception) { status = "تعذر تصدير KML: ${e.message}" }
+
+            val manualNetwork = if (convertedImportedKml == null && manholes.isNotEmpty()) {
+                val originEasting = referenceEasting.toDoubleOrNull()
+                val originNorthing = referenceNorthing.toDoubleOrNull()
+                require(originEasting != null && originNorthing != null) {
+                    "اضبط نقطة مرجعية واحدة للمشروع من زر UTM قبل تصدير شبكة المجاري."
+                }
+                DxfKmlImporter.convertManual(manholes, pipes, selectedZone, originEasting, originNorthing)
+            } else null
+
+            val lon = longitude.toDoubleOrNull() ?: Double.NaN
+            val lat = latitude.toDoubleOrNull() ?: Double.NaN
+            require(convertedImportedKml != null || manualNetwork != null || (lon in -180.0..180.0 && lat in -90.0..90.0)) {
+                "لا توجد عناصر CAD أو شبكة مناهيل صالحة للتصدير."
+            }
+            val outputKml = convertedImportedKml ?: manualNetwork?.first
+                ?: KmlPointWriter.point("ARKAN reference point", lon, lat)
+
+            // Refuse to report success for an empty or incomplete KML document.
+            require(outputKml.isNotBlank() && outputKml.contains("<kml", ignoreCase = true) &&
+                outputKml.contains("<Placemark", ignoreCase = true) && outputKml.contains("</kml>", ignoreCase = true)) {
+                "ملف KML الناتج فارغ أو لا يحتوي أي عنصر قابل للعرض."
+            }
+            val outputBytes = outputKml.toByteArray(Charsets.UTF_8)
+            require(outputBytes.isNotEmpty()) { "ملف KML الناتج حجمه صفر." }
+            val outputStream = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
+                "تعذر فتح ملف الحفظ للكتابة."
+            }
+            outputStream.use { stream ->
+                stream.write(outputBytes)
+                stream.flush()
+            }
+            // Verify the bytes persisted by reading the selected document back.
+            val savedBytes = requireNotNull(context.contentResolver.openInputStream(uri)) {
+                "تمت الكتابة لكن تعذرت قراءة الملف للتحقق من حفظه."
+            }.use { input -> input.readBytes() }
+            require(savedBytes.isNotEmpty()) { "الملف المحفوظ حجمه صفر بايت." }
+            require(savedBytes.contentEquals(outputBytes)) {
+                "حجم الملف بعد الحفظ (${savedBytes.size} بايت) لا يطابق البيانات المجهزة (${outputBytes.size} بايت)."
+            }
+
+            status = when {
+                convertedImportedKml != null -> "تم تصدير شبكة CAD إلى KML وفق UTM Zone ${selectedZone}N (${outputBytes.size} bytes)."
+                manualNetwork != null -> "تم تصدير ${manholes.size} منهل و${manualNetwork.second} من أصل ${pipes.size} مقطع أنبوب بإحداثيات UTM Zone ${selectedZone}N (${outputBytes.size} bytes)."
+                    .let { message -> if (manualNetwork.second < pipes.size) "$message بعض الأنابيب لم تُصدّر لأن نهاياتها لا تتطابق مع مواقع المناهيل ضمن 3 أمتار." else message }
+                else -> "تم حفظ نقطة KML المرجعية (${outputBytes.size} bytes)."
+            }
+            status += " | تم التحقق من الملف المحفوظ: ${savedBytes.size} بايت."
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            status = "تعذر تصدير KML: ${e.message ?: e.javaClass.simpleName}"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        }
     }
 
 
@@ -705,65 +846,64 @@ private fun ArkanApp() {
                         if (cadRedo.isNotEmpty()) { cadEntities = cadEntities + cadRedo.last(); cadRedo = cadRedo.dropLast(1); status = "Redo: تمت إعادة آخر خطوة." }
                         else status = "لا توجد خطوة لإعادتها."
                     })
-                    CadPaletteButton("▣", "SAVE DWG", {
-                        dwgSaver.launch("ARKAN_DRAWING.dwg")
-                    })
                 }
             }
             Spacer(Modifier.height(2.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CadPaletteButton("⚙", "SETTINGS", { showDisplaySettings = true })
+                CadPaletteButton("∑", "QUANTITIES", { showEngineeringQuantities = true })
                 CadPaletteButton("⌖", "UTM", { showGeoDialog = true })
-                CadPaletteButton("⇧", "OPEN DXF", { dxfPicker.launch(arrayOf("*/*")) })
-                CadPaletteButton("⇧", "OPEN DWG", { dwgPicker.launch(arrayOf("*/*")) })
-                CadPaletteButton("⌫", "CLEAR", { showClearConfirm = true })
-                CadPaletteButton("⌖", "X,Y", {
-                    if (!coordinateCursorActive) {
-                        coordinateCursorActive = true
-                        showCoordinateReadout = true
-                        coordinateCursorPoint = lastCoordinateTap ?: Offset(300f, 300f)
-                        coordinateCursorSnapped = false
-                        status = "حرّك سهم X,Y إلى الركن أو بداية/نهاية الخط؛ سيظهر + عند نقطة الالتقاط."
-                    } else {
-                        val p = coordinateCursorPoint
-                        if (p != null) {
-                            val x = p.x / PX_PER_METER
-                            val y = -p.y / PX_PER_METER
-                            val e0 = referenceEasting.toDoubleOrNull()
-                            val n0 = referenceNorthing.toDoubleOrNull()
-                            status = if (e0 != null && n0 != null)
-                                "X: %.3f | Y: %.3f | E: %.3f | N: %.3f".format(Locale.US,x,y,e0+x,n0+y)
-                            else "X: %.3f m | Y: %.3f m".format(Locale.US,x,y)
-                            lastCoordinateTap = p
-                        }
-                        coordinateCursorActive = false
-                        showCoordinateReadout = false
+                Box {
+                    CadPaletteButton("⇧", "OPEN IMPORT", { showOpenImportMenu = true })
+                    DropdownMenu(
+                        expanded = showOpenImportMenu,
+                        onDismissRequest = { showOpenImportMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("DXF") },
+                            onClick = {
+                                showOpenImportMenu = false
+                                dxfPicker.launch(arrayOf("*/*"))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("DWG") },
+                            onClick = {
+                                showOpenImportMenu = false
+                                dwgPicker.launch(arrayOf("*/*"))
+                            }
+                        )
                     }
-                }, selected = coordinateCursorActive)
+                }
+                CadPaletteButton("⌫", "CLEAR", { showClearConfirm = true })
             }
             Spacer(Modifier.height(2.dp))
             // Keep pointer handlers synchronized with the latest transform without restarting an active gesture.
             val latestViewTransform by rememberUpdatedState(Triple(viewZoom, viewPanX, viewPanY))
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 240.dp).clipToBounds()) {
             Canvas(Modifier.fillMaxSize().background(if (whiteCanvas) Color.White else Color.Black).pointerInput(Unit) { detectTransformGestures { centroid, pan, zoomChange, _ ->
-                val oldZoom = viewZoom
+                // Read the latest transform on every gesture update. pointerInput(Unit) keeps
+                // this coroutine alive, so directly reading viewZoom/viewPan here would use
+                // the values captured when the handler was first created.
+                val currentTransform = latestViewTransform
+                val oldZoom = currentTransform.first.coerceAtLeast(0.0001f)
+                val oldPanX = currentTransform.second
+                val oldPanY = currentTransform.third
                 val newZoom = (oldZoom * zoomChange).coerceIn(0.05f, 100f)
                 val zoomRatio = newZoom / oldZoom
                 // Pointer input is outside graphicsLayer, so centroid/pan are viewport pixels.
-                viewPanX = centroid.x - (centroid.x - viewPanX) * zoomRatio + pan.x
-                viewPanY = centroid.y - (centroid.y - viewPanY) * zoomRatio + pan.y
+                // Keep the point under the pinch centroid stationary while applying the pan.
+                viewPanX = centroid.x - (centroid.x - oldPanX) * zoomRatio + pan.x
+                viewPanY = centroid.y - (centroid.y - oldPanY) * zoomRatio + pan.y
                 viewZoom = newZoom
             } }.pointerInput(mode, pendingManhole, pipeLayer, targetSlopePercent, referenceEasting, referenceNorthing, currentCadLayer, cadColorValue) {
                 detectTapGestures(onDoubleTap = {
                     if (mode == "POLYLINE" && cadDraft.size >= 2) {
                         val points = cadDraft.toList()
-                        val dimensions = points.zipWithNext().map { (a, b) ->
-                            CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                        }
-                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                         cadRedo = emptyList()
                         cadDraft = emptyList()
-                        status = "تم إنهاء POLYLINE وحفظ ${dimensions.size} قياس لكل مقطع."
+                        status = "تم إنهاء POLYLINE وإخفاء قياسات المعاينة."
                     }
                 }, onTap = { screenTap ->
                     // Convert viewport touch coordinates to CAD/world coordinates explicitly.
@@ -784,6 +924,21 @@ private fun ArkanApp() {
                             else "X: %.3f m | Y: %.3f m".format(Locale.US,x,y)
                     }
                     when {
+                        mode == "REFERENCE_POINT" || mode == "REFERENCE_POINT_2" -> {
+                            if (mode == "REFERENCE_POINT") {
+                                referenceDrawingPoint = tap
+                                referenceCalibrationStep = 1
+                                mode = "SELECT"
+                                showGeoDialog = true
+                                status = "تم تحديد المنهولة الأولى. أدخل إحداثياتها UTM ثم انتقل لتحديد المنهولة الثانية."
+                            } else {
+                                referenceDrawingPoint2 = tap
+                                referenceCalibrationStep = 2
+                                mode = "SELECT"
+                                showGeoDialog = true
+                                status = "تم تحديد المنهولة الثانية. أدخل إحداثياتها UTM ثم احفظ المرجع."
+                            }
+                        }
                         mode == "MEASURE_DISTANCE" -> {
                             if (measureDraft.isEmpty()) { measureDraft = listOf(tap); status = "حدد نقطة النهاية لقياس DISTANCE." }
                             else {
@@ -804,7 +959,7 @@ private fun ArkanApp() {
                                     cadRedo = emptyList()
                                 }
                                 status = result
-                                measureDraft = emptyList(); mode = "PIPE"
+                                measureDraft = emptyList(); mode = "SELECT"
                             }
                         }
                         mode == "MEASURE_AREA" -> {
@@ -820,7 +975,7 @@ private fun ArkanApp() {
                                 measureLengthValue = length
                                 measureLastResult = "Arc Length: %.3f m".format(Locale.US, length)
                                 showMeasurePanel = true
-                                status = measureLastResult; mode = "PIPE"
+                                status = measureLastResult; mode = "SELECT"
                             }
                         }
                         mode == "MEASURE_ID_POINT" -> {
@@ -839,7 +994,7 @@ private fun ArkanApp() {
                                 else {
                                     val kind = when(mode) { "DIM_LINEAR" -> "DIM_LINEAR"; "DIM_ALIGNED" -> "DIM_ALIGNED"; else -> "DIMENSION" }
                                     cadEntities = cadEntities + CadEntity(kind, listOf(first,tap), currentCadLayer)
-                                    cadRedo = emptyList(); status = "تم إنشاء البعد على الرسم."; cadDraft = emptyList(); mode = "PIPE"
+                                    cadRedo = emptyList(); status = "تم إنشاء البعد على الرسم."; cadDraft = emptyList(); mode = "SELECT"
                                 }
                             }
                         }
@@ -847,23 +1002,23 @@ private fun ArkanApp() {
                             cadDraft = cadDraft + tap
                             if (cadDraft.size == 1) status = "حدد نقطة على الضلع الأول."
                             else if (cadDraft.size == 2) status = "حدد نقطة على الضلع الثاني."
-                            else { cadEntities = cadEntities + CadEntity("DIM_ANGULAR", cadDraft.take(3), currentCadLayer); cadRedo = emptyList(); status = "تم إنشاء قياس الزاوية."; cadDraft = emptyList(); mode = "PIPE" }
+                            else { cadEntities = cadEntities + CadEntity("DIM_ANGULAR", cadDraft.take(3), currentCadLayer); cadRedo = emptyList(); status = "تم إنشاء قياس الزاوية."; cadDraft = emptyList(); mode = "SELECT" }
                         }
                         mode == "DIM_RADIUS" || mode == "DIM_DIAMETER" -> {
                             val hit = cadEntities.indices.filter { cadEntities[it].type == "CIRCLE" }.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit == null || cadEntityDistance(tap,cadEntities[hit]) > 36f) status = "لم يتم تحديد دائرة قريبة."
-                            else { val circle = cadEntities[hit]; cadEntities = cadEntities + CadEntity(if(mode=="DIM_RADIUS") "DIM_RADIUS" else "DIM_DIAMETER", circle.points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس الدائرة."; mode = "PIPE" }
+                            else { val circle = cadEntities[hit]; cadEntities = cadEntities + CadEntity(if(mode=="DIM_RADIUS") "DIM_RADIUS" else "DIM_DIAMETER", circle.points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس الدائرة."; mode = "SELECT" }
                         }
                         mode == "DIM_ARC_LENGTH" -> {
                             val hit = cadEntities.indices.filter { cadEntities[it].type == "ARC" }.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit == null || cadEntityDistance(tap,cadEntities[hit]) > 36f) status = "لم يتم تحديد قوس قريب."
-                            else { cadEntities = cadEntities + CadEntity("DIM_ARCLENGTH", cadEntities[hit].points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس طول القوس."; mode = "PIPE" }
+                            else { cadEntities = cadEntities + CadEntity("DIM_ARCLENGTH", cadEntities[hit].points, currentCadLayer); cadRedo = emptyList(); status = "تم وضع قياس طول القوس."; mode = "SELECT" }
                         }
                         mode == "COLOR" -> {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
                             if (hit != null && cadEntityDistance(tap,cadEntities[hit]) <= 32f) {
                                 cadEntities = cadEntities.toMutableList().also { it[hit] = it[hit].copy(color = cadColorValue) }
-                                cadRedo = emptyList(); status = "تم تغيير لون العنصر."; mode = "PIPE"
+                                cadRedo = emptyList(); status = "تم تغيير لون العنصر."; mode = "SELECT"
                             } else status = "لم يتم تحديد عنصر قريب لتغيير لونه."
                         }
                         mode == "TEXT" -> {
@@ -874,6 +1029,14 @@ private fun ArkanApp() {
                                 cadRedo = emptyList()
                                 status = "تم وضع النص على الرسم."
                             }
+                        }
+                        mode == "SELECT" -> {
+                            val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap, cadEntities[it]) }
+                                ?.takeIf { cadEntityDistance(tap, cadEntities[it]) <= 28f }
+                            selectedCadEntity = hit
+                            activeSelectionAction = null
+                            status = if (hit != null) "تم تحديد ${cadEntities[hit].type}. اضغط DELETE للحذف أو المس مكاناً فارغاً لإلغاء التحديد."
+                                else "تم إلغاء تحديد العنصر."
                         }
                         mode == "DELETE" -> {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap,cadEntities[it]) }
@@ -1130,48 +1293,46 @@ private fun ArkanApp() {
                         mode == "LINE" -> {
                             if (cadDraft.isEmpty()) {
                                 cadDraft = listOf(tap)
-                                status = "LINE: حدد نقطة النهاية؛ سيظهر الطول مباشرة على الرسم."
+                                status = "LINE: حدد النقطة التالية؛ اضغط ✓ لإنهاء الرسم."
                             } else {
-                                val first = cadDraft.first()
-                                val lengthPx = hypot((tap.x-first.x).toDouble(), (tap.y-first.y).toDouble())
+                                val previous = cadDraft.last()
+                                val lengthPx = hypot((tap.x-previous.x).toDouble(), (tap.y-previous.y).toDouble())
                                 if (lengthPx < 1.0) {
-                                    status = "النقطتان متقاربتان جداً؛ حدد نقطة نهاية أخرى."
+                                    status = "النقطتان متقاربتان جداً؛ حدد نقطة أخرى."
                                 } else {
                                     val lengthM = lengthPx / PX_PER_METER
-                                    val dx = (tap.x-first.x) / PX_PER_METER
-                                    val dy = -(tap.y-first.y) / PX_PER_METER
+                                    val dx = (tap.x-previous.x) / PX_PER_METER
+                                    val dy = -(tap.y-previous.y) / PX_PER_METER
                                     val angle = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
-                                    cadEntities = cadEntities +
-                                        CadEntity("LINE", listOf(first, tap), currentCadLayer) +
-                                        CadEntity("MEASURE_DIMENSION", listOf(first, tap), "0", color = 0xFF00E5E5)
-                                    cadRedo = emptyList()
                                     measureLengthValue = lengthM
                                     measureAngleValue = angle
                                     measureDeltaX = dx.toDouble()
                                     measureDeltaY = dy.toDouble()
                                     measureLastResult = "Length: %.3f m  |  Angle: %.2f°".format(Locale.US, lengthM, angle)
-                                    showMeasurePanel = true
-                                    status = measureLastResult
-                                    cadDraft = emptyList()
+                                    showMeasurePanel = false
+                                    cadDraft = cadDraft + tap
+                                    status = "تم تحديد المقطع. اختر نقطة أخرى لمواصلة LINE أو اضغط ✓ للإنهاء."
                                 }
                             }
                         }
                         mode == "POLYLINE" -> {
                             cadDraft = cadDraft + tap
-                            status = "نقاط POLYLINE: ${cadDraft.size}. انقر مرتين لإنهاء المسار أو استخدم زر إنهاء."
+                            status = "نقاط POLYLINE: ${cadDraft.size}. اضغط ✓ لإنهاء الرسم أو × للإلغاء."
                         }
                         mode == "CIRCLE" -> {
-                            if (cadDraft.isEmpty()) { cadDraft = listOf(tap); status = "حدد نقطة على محيط الدائرة." }
-                            else { cadEntities = cadEntities + CadEntity("CIRCLE", listOf(cadDraft.first(), tap), currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم CIRCLE." }
+                            cadDraft = cadDraft + tap
+                            status = if (cadDraft.size == 1) "حدد نقطة على محيط الدائرة، ثم اضغط ✓ للحفظ أو × للإلغاء."
+                                else "تم تحديد نصف قطر الدائرة؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         mode == "RECTANGLE" -> {
-                            if (cadDraft.isEmpty()) { cadDraft = listOf(tap); status = "حدد الركن المقابل للمستطيل." }
-                            else { cadEntities = cadEntities + CadEntity("RECTANGLE", listOf(cadDraft.first(), tap), currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم RECTANGLE." }
+                            cadDraft = cadDraft + tap
+                            status = if (cadDraft.size == 1) "حدد الركن المقابل للمستطيل، ثم اضغط ✓ للحفظ أو × للإلغاء."
+                                else "تم تحديد الركن المقابل؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         mode == "ARC" -> {
-                            cadDraft = cadDraft + tap
-                            if (cadDraft.size == 3) { cadEntities = cadEntities + CadEntity("ARC", cadDraft, currentCadLayer); cadRedo = emptyList(); cadDraft = emptyList(); status = "تم رسم ARC بثلاث نقاط." }
-                            else status = "حدد النقطة ${cadDraft.size + 1} للقوس."
+                            if (cadDraft.size < 3) cadDraft = cadDraft + tap
+                            status = if (cadDraft.size < 3) "حدد النقطة ${cadDraft.size + 1} للقوس، ثم اضغط ✓ عند الاكتمال."
+                                else "اكتملت نقاط القوس؛ اضغط ✓ للحفظ أو × للإلغاء."
                         }
                         pendingManhole != null -> {
                             val mh = pendingManhole!!.copy(point = tap)
@@ -1207,7 +1368,15 @@ private fun ArkanApp() {
                         }
                     }
                 })
-            }.graphicsLayer { scaleX = viewZoom; scaleY = viewZoom; translationX = viewPanX; translationY = viewPanY }) {
+            }.graphicsLayer {
+                // Keep the zoom pivot at the canvas origin so touch-to-world inversion
+                // (screen - pan) / zoom matches the exact drawing transform.
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                scaleX = viewZoom
+                scaleY = viewZoom
+                translationX = viewPanX
+                translationY = viewPanY
+            }) {
                 // Plain black CAD workspace: grid removed; drawing is allowed anywhere on the canvas.
                 if (importedPaths.isNotEmpty() || importedManholes.isNotEmpty()) {
                     val bounds = importedBounds
@@ -1234,11 +1403,19 @@ private fun ArkanApp() {
                     }
                 }
                 visibleCadEntities.forEach { entity ->
-                    val entityColor = cadEntityColor(entity)
+                    // Highlight the selected object in a clear selection color without
+                    // changing its saved layer or original drawing color.
+                    val isSelected = selectedCadEntity?.let { cadEntities.getOrNull(it) == entity } == true
+                    val entityColor = if (isSelected) Color(0xFFFF9800) else cadEntityColor(entity)
+                    val entityPathEffect = when (entity.lineType) {
+                        "DASHED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 9f))
+                        "DOTTED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, 7f))
+                        else -> null
+                    }
                     when (entity.type) {
-                        "LINE" -> if (entity.points.size >= 2) drawLine(entityColor, entity.points[0], entity.points[1], 2f)
+                        "LINE" -> if (entity.points.size >= 2) drawLine(entityColor, entity.points[0], entity.points[1], 2f, pathEffect = entityPathEffect)
                         "POLYLINE" -> renderedPolylinePaths[entity]?.let { path ->
-                            drawPath(path, entityColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                            drawPath(path, entityColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = entityPathEffect))
                         }
                         "CIRCLE" -> if (entity.points.size >= 2) {
                             val c = entity.points[0]; val edge = entity.points[1]
@@ -1246,11 +1423,11 @@ private fun ArkanApp() {
                         }
                         "RECTANGLE" -> if (entity.points.size >= 2) {
                             val a = entity.points[0]; val b = entity.points[1]
-                            drawRect(entityColor, topLeft = Offset(minOf(a.x,b.x), minOf(a.y,b.y)), size = androidx.compose.ui.geometry.Size(kotlin.math.abs(b.x-a.x), kotlin.math.abs(b.y-a.y)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                            drawRect(entityColor, topLeft = Offset(minOf(a.x,b.x), minOf(a.y,b.y)), size = androidx.compose.ui.geometry.Size(kotlin.math.abs(b.x-a.x), kotlin.math.abs(b.y-a.y)), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, pathEffect = entityPathEffect))
                         }
                         "ARC" -> {
                             val pts = renderedArcPoints[entity].orEmpty()
-                            pts.zipWithNext().forEach { (a,b) -> drawLine(entityColor, a, b, 2f) }
+                            pts.zipWithNext().forEach { (a,b) -> drawLine(entityColor, a, b, 2f, pathEffect = entityPathEffect) }
                         }
                         "MEASURE_DIMENSION" -> if (entity.points.size >= 2) {
                             val a = entity.points[0]; val b = entity.points[1]
@@ -1319,7 +1496,22 @@ private fun ArkanApp() {
                     }
                 }
                 if (cadDraft.isNotEmpty()) {
-                    cadDraft.zipWithNext().forEach { (a,b) -> drawLine(Color.Yellow, a, b, 2f) }
+                    cadDraft.zipWithNext().forEach { (a,b) ->
+                        drawLine(Color.Yellow, a, b, 2f)
+                        // Show temporary segment length while the user is drawing.
+                        if (mode == "LINE" || mode == "POLYLINE") {
+                            val lengthPx = hypot((b.x-a.x).toDouble(), (b.y-a.y).toDouble()).toFloat()
+                            val label = "%.2f m".format(Locale.US, lengthPx / PX_PER_METER)
+                            val paint = Paint().apply {
+                                color = Color(0xFF00E5E5).toArgb()
+                                textSize = 18f
+                                isAntiAlias = true
+                                textAlign = Paint.Align.CENTER
+                                style = Paint.Style.FILL
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(label, (a.x+b.x)/2f, (a.y+b.y)/2f-9f, paint)
+                        }
+                    }
                     cadDraft.forEach { drawCircle(Color.Yellow, 4f, it) }
                 }
                 pipes.forEach { pipe ->
@@ -1345,17 +1537,202 @@ private fun ArkanApp() {
                 }
                 pipeStart?.let { drawCircle(Color.Yellow,8f,it) }
                 manholes.forEach { mh ->
+                    // Align rectangular manholes with the direction of the connected straight pipe.
+                    val connectedPipe = pipes.minByOrNull { pipe ->
+                        minOf(
+                            hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()),
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        )
+                    }?.takeIf { pipe ->
+                        minOf(
+                            hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()),
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        ) <= 3.0 * PX_PER_METER
+                    }
+                    val pipeAngle = connectedPipe?.let { pipe ->
+                        val aNear = hypot((pipe.a.x - mh.point.x).toDouble(), (pipe.a.y - mh.point.y).toDouble()) <=
+                            hypot((pipe.b.x - mh.point.x).toDouble(), (pipe.b.y - mh.point.y).toDouble())
+                        val far = if (aNear) pipe.b else pipe.a
+                        Math.toDegrees(atan2((far.y - mh.point.y).toDouble(), (far.x - mh.point.x).toDouble())).toFloat() + 90f
+                    } ?: 0f
                     if (mh.isCircular) {
                         val radius = (0.7318 * PX_PER_METER / 2).toFloat()
                         drawCircle(Color(0xFFFFC857), radius, mh.point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
                     } else {
                         val halfWidth = (0.70 * PX_PER_METER / 2).toFloat()
                         val halfLength = (1.10 * PX_PER_METER / 2).toFloat()
-                        drawRect(Color(0xFFFFC857), Offset(mh.point.x-halfWidth,mh.point.y-halfLength), androidx.compose.ui.geometry.Size(halfWidth*2,halfLength*2), style=androidx.compose.ui.graphics.drawscope.Stroke(width=3f))
+                        val canvas = drawContext.canvas.nativeCanvas
+                        val symbolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.rgb(255, 200, 87)
+                            style = Paint.Style.STROKE
+                            strokeWidth = 3f
+                        }
+                        canvas.save()
+                        canvas.rotate(pipeAngle, mh.point.x, mh.point.y)
+                        canvas.drawRect(
+                            mh.point.x - halfWidth, mh.point.y - halfLength,
+                            mh.point.x + halfWidth, mh.point.y + halfLength,
+                            symbolPaint
+                        )
+                        canvas.restore()
+                    }
+                    // Keep labels horizontal and stacked above the manhole symbol.
+                    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = 19f
+                        textAlign = Paint.Align.CENTER
+                        style = Paint.Style.FILL
+                        setShadowLayer(3f, 1f, 1f, android.graphics.Color.BLACK)
+                    }
+                    val labelX = mh.point.x
+                    val topY = mh.point.y - (if (mh.isCircular) 18f else 30f)
+                    val labels = listOf(
+                        mh.id,
+                        "GL: ${mh.groundLevel?.let { String.format(Locale.US, "%.2f", it) } ?: "-"} m",
+                        "INV: ${mh.invertLevel?.let { String.format(Locale.US, "%.2f", it) } ?: "-"} m",
+                        "TYPE: ${mh.type}"
+                    )
+                    labels.forEachIndexed { index, label ->
+                        drawContext.canvas.nativeCanvas.drawText(label, labelX, topY - (labels.size - 1 - index) * 21f, labelPaint)
                     }
                 }
             }
             Box(Modifier.fillMaxSize()) {
+                // Contextual drawing actions share one horizontal row with the single REPORT button.
+                Row(
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                        .padding(end = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    if (cadDraft.isNotEmpty() && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE", "ARC")) {
+                        ZoomCircleButton("✓") {
+                            val required = if (mode == "ARC") 3 else 2
+                            if (cadDraft.size >= required) {
+                                finishPendingCadDraft()
+                                mode = "SELECT"
+                                selectedCadEntity = cadEntities.lastIndex.takeIf { cadEntities.isNotEmpty() }
+                                status = "تم إنهاء الرسم وحفظه."
+                            } else {
+                                status = "أكمل تحديد ${required - cadDraft.size} نقطة قبل إنهاء الرسم."
+                            }
+                        }
+                        ZoomCircleButton("×") {
+                            cadDraft = emptyList()
+                            mode = "SELECT"
+                            pipeStart = null
+                            status = "تم إلغاء الرسم الجاري دون حذف الرسومات السابقة."
+                        }
+                    }
+                    if (mode == "SELECT" && selectedCadEntity != null && cadEntities.getOrNull(selectedCadEntity!!) != null) {
+                        ZoomCircleButton("🗑") {
+                            val index = selectedCadEntity
+                            if (index != null && cadEntities.getOrNull(index) != null) {
+                                cadRedo = cadRedo + cadEntities[index]
+                                cadEntities = cadEntities.filterIndexed { i, _ -> i != index }
+                                selectedCadEntity = null
+                                status = "تم حذف العنصر المحدد فقط."
+                            }
+                        }
+                    }
+                    Surface(color = Color(0xFFFFD400), shape = RoundedCornerShape(10.dp), shadowElevation = 5.dp,
+                        modifier = Modifier.clickable { showReportDialog = true }) {
+                        Row(Modifier.padding(horizontal = 9.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("▤", color = Color.Black, fontSize = 17.sp)
+                            Spacer(Modifier.width(4.dp))
+                            Text("REPORT", color = Color.Black, fontSize = 12.sp)
+                        }
+                    }
+                }
+                // Floating EDIT and 360-degree touch-rotation handles for the selected object.
+                val handleIndex = selectedCadEntity?.takeIf { mode == "SELECT" && it in cadEntities.indices }
+                val handleEntity = handleIndex?.let { cadEntities[it] }
+                if (handleEntity != null && handleEntity.points.isNotEmpty()) {
+                    val pts = if (handleEntity.type == "RECTANGLE" && handleEntity.points.size >= 2) {
+                        val a=handleEntity.points[0]; val b=handleEntity.points[1]
+                        listOf(a,Offset(b.x,a.y),b,Offset(a.x,b.y))
+                    } else if (handleEntity.type == "CIRCLE" && handleEntity.points.size >= 2) {
+                        val c=handleEntity.points[0]; val r=hypot((handleEntity.points[1].x-c.x).toDouble(),(handleEntity.points[1].y-c.y).toDouble()).toFloat()
+                        listOf(Offset(c.x-r,c.y-r),Offset(c.x+r,c.y+r))
+                    } else handleEntity.points
+                    val minX=pts.minOf { it.x }; val maxX=pts.maxOf { it.x }
+                    val minY=pts.minOf { it.y }; val maxY=pts.maxOf { it.y }
+                    val cx=(minX+maxX)/2f; val cy=(minY+maxY)/2f
+                    val centerX=cx*viewZoom+viewPanX; val centerY=cy*viewZoom+viewPanY
+                    val density=context.resources.displayMetrics.density
+                    val rightX=maxX*viewZoom+viewPanX+30f*density
+                    val handlePx=42f*density
+                    Box(
+                        Modifier.offset { IntOffset((rightX-handlePx/2).roundToInt(),(centerY-handlePx/2).roundToInt()) }
+                            .size(42.dp)
+                            .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
+                            .border(2.dp,Color(0xFFFF9800),androidx.compose.foundation.shape.CircleShape)
+                            .pointerInput(handleIndex, viewZoom, viewPanX, viewPanY) {
+                                var dragX=0f; var dragY=0f; var previousAngle=0.0
+                                detectDragGestures(onDragStart={
+                                    dragX=0f; dragY=0f
+                                    previousAngle=atan2((centerY-centerY).toDouble(),(rightX-centerX).toDouble())
+                                    activeSelectionAction="ROTATE"
+                                    status="اسحب مقبض التدوير حول العنصر حتى 360 درجة."
+                                },onDrag={ change,amount ->
+                                    change.consume(); dragX+=amount.x; dragY+=amount.y
+                                    val angle=atan2((dragY).toDouble(),(rightX-centerX+dragX).toDouble())
+                                    var delta=Math.toDegrees(angle-previousAngle)
+                                    if(delta>180.0) delta-=360.0
+                                    if(delta< -180.0) delta+=360.0
+                                    val idx=handleIndex
+                                    if(idx!=null && idx in cadEntities.indices && kotlin.math.abs(delta)>0.001) {
+                                        val entity=cadEntities[idx]
+                                        fun rot(p:Offset):Offset {
+                                            val rad=Math.toRadians(delta); val dx=p.x-cx; val dy=p.y-cy
+                                            return Offset((cx+dx*cos(rad)-dy*sin(rad)).toFloat(),(cy+dx*sin(rad)+dy*cos(rad)).toFloat())
+                                        }
+                                        val updated=when(entity.type) {
+                                            "CIRCLE" -> entity
+                                            "RECTANGLE" -> {
+                                                val a=entity.points[0]; val b=entity.points[1]
+                                                val corners=listOf(a,Offset(b.x,a.y),b,Offset(a.x,b.y)).map(::rot)
+                                                entity.copy(type="POLYLINE",points=corners+listOf(corners.first()))
+                                            }
+                                            else -> entity.copy(points=entity.points.map(::rot))
+                                        }
+                                        cadEntities=cadEntities.toMutableList().also { it[idx]=updated }
+                                        cadRedo=emptyList(); previousAngle=angle
+                                    }
+                                },onDragEnd={ status="اكتمل التدوير باللمس." })
+                            },
+                        contentAlignment=androidx.compose.ui.Alignment.Center
+                    ) { Text("↻",color=Color(0xFFFFC857),fontSize=25.sp) }
+                    Box(
+                        Modifier.offset { IntOffset((rightX-handlePx/2).roundToInt(),(centerY-handlePx/2-48f*density).roundToInt()) }
+                            .size(42.dp)
+                            .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
+                            .border(2.dp,Color(0xFFFFC857),androidx.compose.foundation.shape.CircleShape)
+                            .clickable {
+                                val idx=handleIndex
+                                if(idx!=null && idx in cadEntities.indices) {
+                                    val e=cadEntities[idx]; cadEntityEditIndex=idx
+                                    when(e.type) {
+                                        "LINE" -> { val a=e.points[0]; val b=e.points[1]; cadEditPrimary=String.format(Locale.US,"%.3f",hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())/PX_PER_METER); cadEditSecondary=String.format(Locale.US,"%.2f",(Math.toDegrees(atan2((a.y-b.y).toDouble(),(b.x-a.x).toDouble()))+360.0)%360.0) }
+                                        "POLYLINE" -> cadEditPolyLengths=e.points.zipWithNext().joinToString(",") { (a,b)->String.format(Locale.US,"%.3f",hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())/PX_PER_METER) }
+                                        "CIRCLE" -> cadEditPrimary=String.format(Locale.US,"%.3f",hypot((e.points[1].x-e.points[0].x).toDouble(),(e.points[1].y-e.points[0].y).toDouble())/PX_PER_METER)
+                                        "RECTANGLE" -> { cadEditPrimary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].x-e.points[0].x)/PX_PER_METER); cadEditSecondary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].y-e.points[0].y)/PX_PER_METER) }
+                                        "ARC" -> {
+                                            val info=arcCenterSweep(e.points)
+                                            if(info!=null) {
+                                                val radius=hypot((e.points[0].x-info.first).toDouble(),(e.points[0].y-info.second).toDouble())/PX_PER_METER
+                                                cadEditPrimary=String.format(Locale.US,"%.3f",radius)
+                                                cadEditSecondary=String.format(Locale.US,"%.2f",Math.toDegrees(info.third))
+                                            } else { cadEditPrimary=""; cadEditSecondary="" }
+                                        }
+                                        else -> { cadEditPrimary=""; cadEditSecondary="" }
+                                    }
+                                    showCadEntityEditDialog=true
+                                }
+                            },
+                        contentAlignment=androidx.compose.ui.Alignment.Center
+                    ) { Text("✎",color=Color(0xFFFFD54F),fontSize=22.sp) }
+                }
                 // Measurement feedback remains over the CAD viewport, not on a separate page.
                 if (showMeasurePanel && measureLastResult.isNotBlank()) {
                     Surface(
@@ -1374,16 +1751,6 @@ private fun ArkanApp() {
                             Spacer(Modifier.width(10.dp))
                             Text("X", color = Color(0xFFFFD166), fontSize = 18.sp,
                                 modifier = Modifier.clickable { showMeasurePanel = false })
-                        }
-                    }
-                }
-                Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp)) {
-                    Surface(color = Color(0xFFFFD400), shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp), shadowElevation = 5.dp,
-                        modifier = Modifier.clickable { showReportDialog = true }) {
-                        Row(Modifier.padding(horizontal = 9.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("▤", color = Color.Black, fontSize = 17.sp)
-                            Spacer(Modifier.width(4.dp))
-                            Text("تقرير", color = Color.Black, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1463,6 +1830,71 @@ private fun ArkanApp() {
             Spacer(Modifier.height(2.dp))
 
             Spacer(Modifier.height(3.dp))
+            val contextualSelection = selectedCadEntity?.takeIf { it in cadEntities.indices }
+            if (mode == "SELECT" && contextualSelection != null) {
+                val selectedIndex = contextualSelection
+                val selectedObject = cadEntities[selectedIndex]
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .background(Color(0xFF263238), RoundedCornerShape(10.dp)).padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("SELECTED", color = Color(0xFFFFD54F), fontSize = 10.sp)
+                    listOf("DELETE", "COPY", "MOVE", "ROTATE", "MIRROR", "SELECT", "COLOR", "LINE TYPE").forEach { action ->
+                        CadPaletteButton(
+                            when (action) {
+                                "DELETE" -> "DEL"; "COPY" -> "COPY"; "MOVE" -> "MOVE"
+                                "ROTATE" -> "ROT"; "MIRROR" -> "MIR"; "SELECT" -> "＋"
+                                "COLOR" -> "COLOR"; else -> "LT"
+                            },
+                            action,
+                            {
+                                activeSelectionAction = action
+                                when (action) {
+                                    "DELETE" -> {
+                                        cadRedo = cadRedo + selectedObject
+                                        cadEntities = cadEntities.filterIndexed { i, _ -> i != selectedIndex }
+                                        selectedCadEntity = null
+                                        status = "Selected object deleted."
+                                    }
+                                    "COPY", "MOVE", "ROTATE", "MIRROR" -> {
+                                        cadEditSelection = selectedIndex
+                                        cadDraft = emptyList()
+                                        mode = action
+                                        status = when (action) {
+                                            "ROTATE" -> "Select rotation center, then start and end angle points."
+                                            "MIRROR" -> "Select two points for the mirror axis."
+                                            else -> "Select the destination point for $action."
+                                        }
+                                    }
+                                    "SELECT" -> {
+                                        selectedCadEntity = null
+                                        mode = "SELECT"
+                                        status = "Tap another drawing object to select it."
+                                    }
+                                    "COLOR" -> {
+                                        cadEntities = cadEntities.toMutableList().also { it[selectedIndex] = it[selectedIndex].copy(color = cadColorValue) }
+                                        cadRedo = emptyList()
+                                        status = "Selected object color updated."
+                                    }
+                                    "LINE TYPE" -> {
+                                        val nextType = when (selectedObject.lineType) {
+                                            "CONTINUOUS" -> "DASHED"
+                                            "DASHED" -> "DOTTED"
+                                            else -> "CONTINUOUS"
+                                        }
+                                        cadEntities = cadEntities.toMutableList().also { it[selectedIndex] = it[selectedIndex].copy(lineType = nextType) }
+                                        cadRedo = emptyList()
+                                        status = "Line type: $nextType"
+                                    }
+                                }
+                            },
+                            activeTool = activeSelectionAction == action
+                        )
+                    }
+                }
+            }
             if (selectedCadTab == "EDIT") {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(cadOffsetDistance, { cadOffsetDistance = it }, label = { Text("OFFSET m") }, modifier = Modifier.weight(1f), singleLine = true)
@@ -1470,8 +1902,65 @@ private fun ArkanApp() {
                     OutlinedTextField(cadScaleFactor, { cadScaleFactor = it }, label = { Text("SCALE") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
             }
-            if (selectedCadTab == "ANNOTATION" || (selectedCadTab == "DRAW" && mode == "TEXT")) {
+            if (selectedCadTab == "DRAW" && mode == "TEXT") {
                 OutlinedTextField(cadTextValue, { cadTextValue = it }, label = { Text("TEXT CONTENT") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            }
+            if (selectedCadTab == "DRAW" && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE")) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("PRECISE INPUT (meters / degrees)", color = Color(0xFFFFD54F), fontSize = 11.sp)
+                    // Compact measurement fields leave more vertical room for the drawing workspace.
+                    when (mode) {
+                        "LINE", "POLYLINE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("LENGTH m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                            OutlinedTextField(cadInputAngle, { cadInputAngle = it }, label = { Text("ANGLE °", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                        }
+                        "CIRCLE" -> OutlinedTextField(cadInputLength, { cadInputLength = it }, label = { Text("RADIUS m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.fillMaxWidth().height(52.dp), singleLine = true)
+                        "RECTANGLE" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(cadInputWidth, { cadInputWidth = it }, label = { Text("WIDTH m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                            OutlinedTextField(cadInputHeight, { cadInputHeight = it }, label = { Text("HEIGHT m", fontSize = 10.sp) }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp), modifier = Modifier.weight(1f).height(52.dp), singleLine = true)
+                        }
+                    }
+                    OutlinedButton(onClick = {
+                        val first = cadDraft.lastOrNull()
+                        if (first == null) {
+                            status = "حدد نقطة البداية على مساحة الرسم أولاً، ثم أدخل القياسات واضغط APPLY."
+                        } else {
+                            val next: Offset? = when (mode) {
+                                "LINE", "POLYLINE" -> {
+                                    val length = cadInputLength.toDoubleOrNull()
+                                    val angle = cadInputAngle.toDoubleOrNull()
+                                    if (length == null || length <= 0.0 || angle == null) null else {
+                                        val radians = Math.toRadians(angle)
+                                        Offset(first.x + (length * PX_PER_METER * cos(radians)).toFloat(),
+                                            first.y - (length * PX_PER_METER * sin(radians)).toFloat())
+                                    }
+                                }
+                                "CIRCLE" -> {
+                                    val radius = cadInputLength.toDoubleOrNull()
+                                    if (radius == null || radius <= 0.0) null
+                                    else Offset(first.x + (radius * PX_PER_METER).toFloat(), first.y)
+                                }
+                                "RECTANGLE" -> {
+                                    val width = cadInputWidth.toDoubleOrNull()
+                                    val height = cadInputHeight.toDoubleOrNull()
+                                    if (width == null || height == null || width <= 0.0 || height <= 0.0) null
+                                    else Offset(first.x + (width * PX_PER_METER).toFloat(), first.y - (height * PX_PER_METER).toFloat())
+                                }
+                                else -> null
+                            }
+                            if (next == null) {
+                                status = "قيمة القياس غير صحيحة. أدخل أرقاماً موجبة وتأكد من الزاوية."
+                            } else {
+                                when (mode) {
+                                    "LINE", "POLYLINE" -> cadDraft = cadDraft + next
+                                    "CIRCLE", "RECTANGLE" -> cadDraft = listOf(first, next)
+                                }
+                                status = "$mode: تم إنشاء النقطة بالقياس الرقمي. اضغط ✓ للحفظ أو × للإلغاء."
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("APPLY PRECISE MEASUREMENT") }
+                    Text("حدد نقطة البداية باللمس، ثم أدخل القياس. LINE/POLYLINE: الزاوية من المحور الأفقي عكس عقارب الساعة.", color = Color.LightGray, fontSize = 10.sp)
+                }
             }
             if (selectedCadTab == "COLOR") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1501,31 +1990,27 @@ private fun ArkanApp() {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val commandItems: List<Pair<String, String>> = if (selectedCadTab == "MEASURE" && mode.startsWith("MEASURE")) emptyList() else when (selectedCadTab) {
                     "DRAW" -> listOf("LINE" to "╱", "POLYLINE" to "⌁", "CIRCLE" to "◯", "RECTANGLE" to "▭", "ARC" to "⌒", "TEXT" to "T")
-                    "EDIT" -> listOf("MOVE" to "✥", "COPY" to "▣", "ROTATE" to "⟳", "MIRROR" to "⇄", "TRIM" to "✂", "EXTEND" to "↗", "STRETCH" to "↔", "OFFSET" to "⇉", "FILLET" to "⌒", "CHAMFER" to "⌜", "SCALE" to "⤢", "DELETE" to "⌫")
+                    "EDIT" -> listOf("MOVE" to "✥", "COPY" to "▣", "ROTATE" to "⟳", "MIRROR" to "⇄", "TRIM" to "✂", "EXTEND" to "↗", "STRETCH" to "↔", "OFFSET" to "⇉", "FILLET" to "⌒", "CHAMFER" to "⌜", "SCALE" to "⤢", "DELETE" to "🗑")
                     "LAYER" -> listOf("NEW LAYER" to "＋", "CURRENT LAYER" to "▤", "LOCK/UNLOCK" to "▣")
                     "COLOR" -> listOf("APPLY COLOR" to "◉")
                     "MEASURE" -> listOf("DISTANCE" to "↔", "AREA" to "▱", "ARC LENGTH" to "⌒", "ID POINT" to "⌖")
                     "DIMENSION" -> listOf("ALIGNED" to "↗", "LINEAR" to "↔", "ANGULAR" to "∠")
                     "DIAMETER" -> listOf("RADIUS" to "R", "DIAMETER" to "Ø", "ARC LENGTH" to "⌒")
-                    "ANNOTATION" -> listOf("TEXT" to "T", "DIMENSION" to "↔")
                     "SEWER NETWORK" -> listOf("PIPE" to "━", "MANHOLE" to "◉", "DIAMETER" to "Ø", "SLOPE" to "%")
-                    "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎", "DXF" to "⌘", "DWG" to "▧")
+                    "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎")
                     else -> emptyList()
                 }
                 commandItems.forEach { (tool, icon) ->
-                    CadPaletteButton(icon, tool, {
+                    CadPaletteButton(icon, if (tool == "DELETE") "" else tool, {
                         when (selectedCadTab) {
                             "DRAW" -> {
                                 // Preserve an in-progress polyline before switching to another draw tool.
                                 if (mode == "POLYLINE" && tool != "POLYLINE") {
                                     if (cadDraft.size >= 2) {
                                         val points = cadDraft.toList()
-                                        val dimensions = points.zipWithNext().map { (a, b) ->
-                                            CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                                        }
-                                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                                        cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                                         cadRedo = emptyList()
-                                        status = "تم حفظ POLYLINE تلقائياً مع ${dimensions.size} قياس قبل الانتقال إلى " + tool
+                                        status = "تم حفظ POLYLINE بدون قياسات دائمة قبل الانتقال إلى " + tool
                                     } else if (cadDraft.isNotEmpty()) {
                                         status = "لم يكتمل POLYLINE؛ يلزم نقطتان على الأقل."
                                     }
@@ -1534,6 +2019,7 @@ private fun ArkanApp() {
                                     cadDraft = emptyList()
                                 }
                                 mode = tool
+                                selectedCadEntity = null
                                 pipeStart = null
                                 status = if (mode == "POLYLINE" && cadDraft.size >= 2) status else "أداة " + tool + ": حدد نقاط الرسم."
                             }
@@ -1570,17 +2056,10 @@ private fun ArkanApp() {
                                 cadDraft = emptyList()
                                 status = "حدد العناصر أو النقاط لتنفيذ " + tool
                             }
-                            "ANNOTATION" -> {
-                                mode = if (tool == "DIMENSION") "DIMENSION" else "TEXT"
-                                cadDraft = emptyList()
-                                status = if (tool == "TEXT") "اكتب النص ثم المس مكان وضعه." else "حدد نقطتي بداية ونهاية البعد."
-                            }
                             "EXPORT" -> when (tool) {
                                 "CSV" -> csvSaver.launch("ARKAN_Quantity_Report.csv")
                                 "PDF" -> pdfSaver.launch("ARKAN_Report.pdf")
                                 "KML" -> showKmlDialog = true
-                                "DXF" -> dxfSaver.launch("ARKAN_Sewer_Network.dxf")
-                                "DWG" -> dwgSaver.launch("ARKAN_Sewer_Network.dwg")
                             }
                             else -> when (tool) {
                                 "PIPE" -> { mode = "PIPE"; pipeStart = null; status = "حدد نقطة بداية الأنبوب ثم نهايته." }
@@ -1589,19 +2068,34 @@ private fun ArkanApp() {
                                 "SLOPE" -> showSlopeDialog = true
                             }
                         }
+                    }, activeTool = when (selectedCadTab) {
+                        "DRAW", "EDIT" -> mode == tool
+                        "MEASURE" -> mode == when (tool) { "DISTANCE" -> "MEASURE_DISTANCE"; "AREA" -> "MEASURE_AREA"; "ARC LENGTH" -> "MEASURE_ARC_LENGTH"; else -> "MEASURE_ID_POINT" }
+                        "DIMENSION", "DIAMETER" -> mode == "DIM_" + tool.replace(" ", "_")
+                        "SEWER NETWORK" -> when (tool) {
+                            "PIPE" -> mode == "PIPE"
+                            "MANHOLE" -> showManholeDialog
+                            "DIAMETER" -> showPipeDiameterMenu
+                            "SLOPE" -> showSlopeDialog
+                            else -> false
+                        }
+                        "LAYER" -> when (tool) {
+                            "CURRENT LAYER" -> showLayerMenu
+                            "LOCK/UNLOCK" -> cadLayers.firstOrNull { it.name == currentCadLayer }?.locked == true
+                            else -> false
+                        }
+                        "COLOR" -> mode == "COLOR"
+                        else -> false
                     })
                 }
-                if (mode == "POLYLINE" || mode == "MEASURE_AREA") {
+                if (mode == "MEASURE_AREA") {
                     CadPaletteButton("✓", "FINISH", {
                         if (mode == "POLYLINE") {
                             if (cadDraft.size >= 2) {
                                 val points = cadDraft.toList()
-                                val dimensions = points.zipWithNext().map { (a, b) ->
-                                    CadEntity("MEASURE_DIMENSION", listOf(a, b), "0", color = 0xFF00E5E5)
-                                }
-                                cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer) + dimensions
+                                cadEntities = cadEntities + CadEntity("POLYLINE", points, currentCadLayer)
                                 cadRedo = emptyList()
-                                status = "تم إنهاء POLYLINE وحفظ ${dimensions.size} قياس لكل مقطع."
+                                status = "تم إنهاء POLYLINE وإخفاء قياسات المعاينة."
                             } else status = "حدد نقطتين على الأقل."
                             cadDraft = emptyList()
                         } else {
@@ -1618,7 +2112,7 @@ private fun ArkanApp() {
                                 measureLastResult = "Area: %.2f m² | Perimeter: %.2f m".format(Locale.US, area, perimeter)
                                 status = measureLastResult
                             } else status = "يلزم تحديد ثلاث نقاط على الأقل."
-                            measureDraft = emptyList(); mode = "PIPE"
+                            measureDraft = emptyList(); mode = "SELECT"
                         }
                     })
                 }
@@ -1632,9 +2126,8 @@ private fun ArkanApp() {
                     Triple("MEASURE", "↔", "MEASURE"),
                     Triple("DIMENSION", "↗", "DIMENSION"),
                     Triple("DIAMETER", "Ø", "DIAMETER"),
-                    Triple("ANNOTATION", "T", "ANNOTATION"),
                     Triple("SEWER NETWORK", "◎", "SEWER"),
-                    Triple("EXPORT", "⇧", "التصدير")
+                    Triple("EXPORT", "⇧", "EXPORT")
                 ).forEach { (tab, icon, title) ->
                     CadPaletteButton(icon, title, { selectedCadTab = tab }, selected = selectedCadTab == tab)
                 }
@@ -1711,24 +2204,106 @@ private fun ArkanApp() {
 
     if (showReportDialog) AlertDialog(
         onDismissRequest = { showReportDialog = false },
-        title = { Text("تقرير الكميات") },
+        title = { Text("QUANTITY REPORT") },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("إجمالي أطوال الأنابيب: %.2f م".format(Locale.US,effectivePipeLength))
-                Text("عدد المناهيل: ${effectiveManholes.size}")
-                Text("حجم حفر المناهيل: %.2f م³".format(Locale.US,totalExcavation))
-                Text("عرض الخندق: $trenchWidth م | العمق: $trenchDepth م")
-                Text("حجم حفر الخندق التقديري: %.2f م³".format(Locale.US,trenchVolume))
-                Text("أطوال الأنابيب حسب الطبقة", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("TOTAL PIPE LENGTH: %.2f m".format(Locale.US,effectivePipeLength))
+                Text("MANHOLE COUNT: ${effectiveManholes.size}")
+                Text("MANHOLE EXCAVATION: %.2f m³".format(Locale.US,totalExcavation))
+                Text("TRENCH WIDTH: $trenchWidth m | DEPTH: $trenchDepth m")
+                Text("ESTIMATED TRENCH EXCAVATION: %.2f m³".format(Locale.US,trenchVolume))
+                Text("PIPE LENGTHS BY LAYER", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 effectiveLayerLengths.toSortedMap().forEach { (layer,length) -> Text("$layer : %.2f م".format(Locale.US,length)) }
-                Text("أطوال الأنابيب حسب القطر", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("PIPE LENGTHS BY DIAMETER", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 displayedPipeDiameters.forEach { diameter -> Text("$diameter مم : %.2f م".format(Locale.US,effectiveDiameterLengths[diameter] ?: 0.0)) }
-                Text("جدول المناهيل", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("MANHOLE SCHEDULE", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 effectiveManholes.forEach { mh -> Text("${mh.id} | ${mh.type} | H ${mh.depth}م | GL ${mh.groundLevel ?: "-"} | INV ${mh.invertLevel ?: "-"} | N ${mh.northing} | E ${mh.easting}") }
-                Text("للتصدير إلى PDF أو Excel أو CSV استخدم أدوات التصدير.")
+                Text("Use EXPORT tools to save as PDF, Excel, or CSV.")
             }
         },
-        confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("إغلاق") } }
+        confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("CLOSE") } }
+    )
+
+    if (showEngineeringQuantities) AlertDialog(
+        onDismissRequest = { showEngineeringQuantities = false },
+        title = { Text("الحسابات الهندسية / ENGINEERING QUANTITIES") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("حسابات الأنابيب الموجودة في الرسم", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                val pipeRows = pipes.map { p ->
+                    val a = nearestManhole(p.a, manholes)
+                    val b = nearestManhole(p.b, manholes)
+                    val len = hypot((p.b.x-p.a.x).toDouble(), (p.b.y-p.a.y).toDouble()) / PX_PER_METER
+                    EngineeringCalculations.PipeInput(
+                        layer = p.layer,
+                        diameterMm = Regex("\\d+").find(p.layer)?.value?.toIntOrNull() ?: 0,
+                        lengthM = len,
+                        startInvertM = a?.invertLevel,
+                        endInvertM = b?.invertLevel
+                    )
+                }.filter { it.diameterMm > 0 && it.lengthM > 0.0 }
+                val pipeSummary = runCatching { EngineeringCalculations.calculatePipes(pipeRows) }.getOrNull()
+                Text("إجمالي أطوال الأنابيب: %.2f م".format(Locale.US, pipeSummary?.totalLengthM ?: 0.0))
+                pipeSummary?.lengthByLayerM?.toSortedMap()?.forEach { (layer, length) ->
+                    Text("$layer : %.2f م".format(Locale.US, length))
+                }
+                pipeSummary?.segments?.forEachIndexed { index, row ->
+                    Text("مقطع ${index+1} | ${row.diameterMm} مم | الميل: ${row.slopePercent?.let { "%.3f%%".format(Locale.US,it) } ?: "أدخل INV للطرفين"} | الاتجاه: ${row.flowDirection ?: "-"}")
+                }
+                Divider()
+                Text("كميات الحفر والردم", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("الحجم التقديري للخندق الحالي: %.2f م³".format(Locale.US, trenchVolume))
+                Text("حجوم حفر المناهيل: %.2f م³".format(Locale.US, totalExcavation))
+                Divider()
+                Text("حساب طبقات الطرق", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                OutlinedTextField(roadLayerName, { roadLayerName = it }, label = { Text("اسم الطبقة") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(roadLength, { roadLength = it }, label = { Text("الطول م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(roadWidth, { roadWidth = it }, label = { Text("العرض م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(roadThickness, { roadThickness = it }, label = { Text("السمك المدموك م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(roadLoosePercent, { roadLoosePercent = it }, label = { Text("زيادة التفكيك %") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                OutlinedTextField(roadDensity, { roadDensity = it }, label = { Text("الكثافة طن/م³ (اختياري)") }, singleLine = true)
+                val roadResult = runCatching {
+                    EngineeringCalculations.calculateRoadLayer(EngineeringCalculations.RoadLayerInput(
+                        roadLayerName, roadLength.toDouble(), roadWidth.toDouble(), roadThickness.toDouble(),
+                        roadLoosePercent.toDouble() / 100.0, roadDensity.toDoubleOrNull()
+                    ))
+                }.getOrNull()
+                Text(roadResult?.let { "المساحة %.2f م² | الحجم المدموك %.2f م³ | المفكك %.2f م³ | الوزن %s".format(Locale.US,it.areaM2,it.compactedVolumeM3,it.looseVolumeM3,it.estimatedTonnes?.let { t -> "%.2f طن".format(Locale.US,t) } ?: "-") } ?: "أدخل قيماً صحيحة وموجبة لطبقة الطريق.", color = Color(0xFF00C8A0))
+                Divider()
+                Text("حسابات الخرسانة والقوالب والتسليح", color = Color(0xFFF2C51A), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                OutlinedTextField(buildingName, { buildingName = it }, label = { Text("اسم العنصر") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("FOOTING", "COLUMN", "BEAM", "SLAB", "WALL").forEach { kind ->
+                        FilterChip(selected = buildingKind == kind, onClick = { buildingKind = kind }, label = { Text(kind, fontSize = 9.sp) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(buildingLength, { buildingLength = it }, label = { Text("الطول م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(buildingWidth, { buildingWidth = it }, label = { Text("العرض م") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(buildingHeight, { buildingHeight = it }, label = { Text("الارتفاع/السمك م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(rebarDiameter, { rebarDiameter = it }, label = { Text("قطر الحديد مم") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(rebarLength, { rebarLength = it }, label = { Text("طول الحديد الكلي م") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                val buildingResult = runCatching {
+                    EngineeringCalculations.calculateBuildingMember(EngineeringCalculations.BuildingMemberInput(
+                        buildingName, buildingKind, buildingLength.toDouble(), buildingWidth.toDouble(), buildingHeight.toDouble(),
+                        listOf(EngineeringCalculations.RebarInput(rebarDiameter.toDouble(), rebarLength.toDouble()))
+                    ))
+                }.getOrNull()
+                Text(buildingResult?.let { "الخرسانة %.3f م³ | القوالب %.2f م² | حديد التسليح %.2f كغم".format(Locale.US,it.concreteM3,it.formworkM2,it.reinforcementKg) } ?: "أدخل أبعاداً صحيحة ونوع عنصر مدعوماً.", color = Color(0xFF00C8A0))
+                Text("النتائج تقديرية؛ راجع المخططات والمواصفات قبل اعتماد الكميات.", color = Color.LightGray, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { showEngineeringQuantities = false }) { Text("إغلاق") } }
     )
 
     if (showDisplaySettings) AlertDialog(
@@ -1821,7 +2396,7 @@ private fun ArkanApp() {
             Text("اختر لون الطبقة", color = Color.LightGray)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0xFFFFFFFFL, 0xFFFF3030L, 0xFF2878FFFFL, 0xFF20C060L, 0xFFFFD21FL, 0xFF20D8E8L, 0xFF00C8A0L, 0xFFFF9633L).forEach { colorValue ->
-                    Box(Modifier.size(30.dp).background(Color(colorValue), RoundedCornerShape(6.dp)).pointerInput(colorValue) { detectTapGestures(onTap = { newLayerColor = colorValue }) })
+                    Box(Modifier.size(34.dp).background(Color(colorValue), RoundedCornerShape(6.dp)).then(if (newLayerColor == colorValue) Modifier.border(3.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier.border(1.dp, Color.Gray, RoundedCornerShape(6.dp))).clickable { newLayerColor = colorValue })
                 }
             }
             Text("الطبقة الجديدة ستصبح الطبقة الحالية للرسم.", color = Color.LightGray, fontSize = 11.sp)
@@ -1834,6 +2409,39 @@ private fun ArkanApp() {
             }
         }) { Text("إنشاء") } },
         dismissButton = { TextButton(onClick = { showNewLayerDialog = false }) { Text("إلغاء") } }
+    )
+
+    if (showLayerMenu) AlertDialog(
+        onDismissRequest = { showLayerMenu = false },
+        title = { Text("اختيار الطبقة الحالية / CURRENT LAYER") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                cadLayers.forEach { layer ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                if (!layer.locked) {
+                                    currentCadLayer = layer.name
+                                    cadColorValue = layer.color
+                                    showLayerMenu = false
+                                    status = "الطبقة الحالية: ${layer.name}"
+                                } else {
+                                    status = "هذه الطبقة مقفلة: ${layer.name}"
+                                }
+                            }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(18.dp).background(Color(layer.color), RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.width(10.dp))
+                        Text(layer.name, color = Color.White, modifier = Modifier.weight(1f))
+                        if (currentCadLayer == layer.name) Text("CURRENT", color = Color(0xFFFFD21F))
+                        if (layer.locked) Text("LOCKED", color = Color.LightGray)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showLayerMenu = false }) { Text("CLOSE") } }
     )
 
     if (showClearConfirm) AlertDialog(
@@ -1859,7 +2467,7 @@ private fun ArkanApp() {
                 importedDiameterLengths = emptyMap()
                 importedUnclassifiedGeometryLength = 0.0
                 dxfFileName = "لم يتم اختيار ملف"
-                mode = "PIPE"
+                mode = "SELECT"
                 showClearConfirm = false
                 status = "تم مسح الرسم والبيانات من مساحة العمل."
             }) { Text("نعم، امسح") }
@@ -1868,6 +2476,104 @@ private fun ArkanApp() {
             TextButton(onClick = { showClearConfirm = false }) { Text("إلغاء") }
         }
     )
+
+    if (showCadEntityEditDialog) {
+        val idx = cadEntityEditIndex
+        val entity = idx?.let { cadEntities.getOrNull(it) }
+        AlertDialog(
+            onDismissRequest = { showCadEntityEditDialog = false },
+            title = { Text("EDIT SELECTED OBJECT") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (entity?.type) {
+                        "LINE" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("LENGTH (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("ANGLE (°)") }, singleLine=true)
+                        }
+                        "POLYLINE" -> OutlinedTextField(cadEditPolyLengths, { cadEditPolyLengths=it }, label={ Text("SEGMENT LENGTHS (m), comma separated") })
+                        "CIRCLE" -> OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("RADIUS (m)") }, singleLine=true)
+                        "RECTANGLE" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("WIDTH (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("HEIGHT (m)") }, singleLine=true)
+                        }
+                        "ARC" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("RADIUS (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("SWEEP ANGLE (°)") }, singleLine=true)
+                        }
+                        else -> Text("Dimension editing is not supported for this entity type yet.", color=Color.LightGray)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (idx == null || entity == null) showCadEntityEditDialog = false
+                    else {
+                        val updated: CadEntity? = when (entity.type) {
+                            "LINE" -> {
+                                val length=cadEditPrimary.toDoubleOrNull(); val angle=cadEditSecondary.toDoubleOrNull()
+                                if(length==null || length<=0.0 || angle==null) null else {
+                                    val a=entity.points[0]; val rad=Math.toRadians(angle)
+                                    entity.copy(points=listOf(a,Offset(a.x+(length*PX_PER_METER*cos(rad)).toFloat(),a.y-(length*PX_PER_METER*sin(rad)).toFloat())))
+                                }
+                            }
+                            "POLYLINE" -> {
+                                val lengths=cadEditPolyLengths.split(",").mapNotNull { it.trim().toDoubleOrNull() }
+                                if(lengths.size != entity.points.size-1 || lengths.any { it<=0.0 }) null else {
+                                    val rebuilt=mutableListOf(entity.points.first())
+                                    for(i in lengths.indices) {
+                                        val a=entity.points[i]; val b=entity.points[i+1]
+                                        val oldLength=hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())
+                                        if(oldLength<=0.0) { rebuilt.clear(); break }
+                                        val factor=lengths[i]*PX_PER_METER/oldLength
+                                        rebuilt.add(Offset((a.x+(b.x-a.x)*factor).toFloat(),(a.y+(b.y-a.y)*factor).toFloat()))
+                                    }
+                                    if(rebuilt.size==entity.points.size) entity.copy(points=rebuilt) else null
+                                }
+                            }
+                            "CIRCLE" -> {
+                                val radius=cadEditPrimary.toDoubleOrNull()
+                                if(radius==null || radius<=0.0) null else {
+                                    val c=entity.points[0]; val edge=entity.points[1]
+                                    val angle=atan2((edge.y-c.y).toDouble(),(edge.x-c.x).toDouble())
+                                    entity.copy(points=listOf(c,Offset(c.x+(radius*PX_PER_METER*cos(angle)).toFloat(),c.y+(radius*PX_PER_METER*sin(angle)).toFloat())))
+                                }
+                            }
+                            "RECTANGLE" -> {
+                                val width=cadEditPrimary.toDoubleOrNull(); val height=cadEditSecondary.toDoubleOrNull()
+                                if(width==null || height==null || width<=0.0 || height<=0.0) null else {
+                                    val a=entity.points[0]; val b=entity.points[1]
+                                    val sx=if(b.x>=a.x) 1f else -1f; val sy=if(b.y>=a.y) 1f else -1f
+                                    entity.copy(points=listOf(a,Offset(a.x+sx*(width*PX_PER_METER).toFloat(),a.y+sy*(height*PX_PER_METER).toFloat())))
+                                }
+                            }
+                            "ARC" -> {
+                                val radius=cadEditPrimary.toDoubleOrNull()
+                                val sweepDegrees=cadEditSecondary.toDoubleOrNull()
+                                val info=arcCenterSweep(entity.points)
+                                if(radius==null || radius<=0.0 || sweepDegrees==null || kotlin.math.abs(sweepDegrees)<=0.01 || kotlin.math.abs(sweepDegrees)>=360.0 || info==null) null
+                                else {
+                                    val cx=info.first; val cy=info.second
+                                    val start=atan2((entity.points[0].y-cy).toDouble(),(entity.points[0].x-cx).toDouble())
+                                    val sweep=Math.toRadians(sweepDegrees)
+                                    fun pointAt(angle:Double)=Offset((cx+radius*PX_PER_METER*cos(angle)).toFloat(),(cy+radius*PX_PER_METER*sin(angle)).toFloat())
+                                    entity.copy(points=listOf(pointAt(start),pointAt(start+sweep/2.0),pointAt(start+sweep)))
+                                }
+                            }
+                            else -> entity
+                        }
+                        if(updated==null) status="Invalid dimensions. Check the values."
+                        else {
+                            cadEntities=cadEntities.toMutableList().also { it[idx]=updated }
+                            cadRedo=emptyList()
+                            status="Updated selected object dimensions."
+                            showCadEntityEditDialog=false
+                        }
+                    }
+                }) { Text("APPLY") }
+            },
+            dismissButton = { TextButton(onClick={ showCadEntityEditDialog=false }) { Text("CANCEL") } }
+        )
+    }
 
     if(showManholeDialog) AlertDialog(
         onDismissRequest={showManholeDialog=false}, title={Text("بيانات المنهول")},
@@ -1903,8 +2609,18 @@ private fun ArkanApp() {
     if (showGeoDialog) AlertDialog(
         onDismissRequest = { showGeoDialog = false },
         title = { Text("النقطة المرجعية UTM / Zone ${utmZone}N") },
-        text = { Column {
-            Text("حدد موقع نقطة أصل الرسم بإحداثيات WGS84 ليحسب التطبيق UTM Zone تلقائياً، أو أدخل Zone وEasting وNorthing يدوياً.")
+        text = { Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("حدد مركز المنهولة الأولى وأدخل إحداثياتها، ثم حدد مركز المنهولة الثانية وأدخل إحداثياتها. سيحسب البرنامج الاتجاه والمقياس وبقية الإحداثيات تلقائياً.")
+            OutlinedButton(onClick = {
+                showGeoDialog = false
+                mode = if (referenceCalibrationStep == 2) "REFERENCE_POINT_2" else "REFERENCE_POINT"
+                status = if (referenceCalibrationStep == 2) "المس مركز المنهولة الثانية في الرسم." else "المس مركز المنهولة الأولى في الرسم."
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (referenceCalibrationStep == 2) "تحديد المنهولة الثانية من الرسم" else "تحديد المنهولة الأولى من الرسم") }
+            Text("المنهولة الأولى: ${if (referenceDrawingPoint == null) "لم تحدد" else "تم تحديدها"}")
+            Text("المنهولة الثانية: ${if (referenceDrawingPoint2 == null) "لم تحدد" else "تم تحديدها"}")
             OutlinedTextField(longitude, { longitude = it }, label = { Text("Longitude (خط الطول)") }, singleLine = true)
             OutlinedTextField(latitude, { latitude = it }, label = { Text("Latitude (خط العرض)") }, singleLine = true)
             Button(onClick = {
@@ -1920,24 +2636,72 @@ private fun ArkanApp() {
                 } catch (e: Exception) { status = e.message ?: "تعذر تحديد المنطقة." }
             }, modifier = Modifier.fillMaxWidth()) { Text("تحديد Zone تلقائياً وحساب E/N") }
             OutlinedTextField(utmZone, { utmZone = it.filter(Char::isDigit).take(2) }, label = { Text("UTM Zone (1–60)") }, singleLine = true)
-            OutlinedTextField(referenceEasting, { referenceEasting = it }, label = { Text("Easting (E) بالمتر") }, singleLine = true)
-            OutlinedTextField(referenceNorthing, { referenceNorthing = it }, label = { Text("Northing (N) بالمتر") }, singleLine = true)
+            if (referenceCalibrationStep == 1) {
+                OutlinedTextField(referenceEasting, { referenceEasting = it }, label = { Text("المنهولة الأولى - Easting (E)") }, singleLine = true)
+                OutlinedTextField(referenceNorthing, { referenceNorthing = it }, label = { Text("المنهولة الأولى - Northing (N)") }, singleLine = true)
+            } else {
+                OutlinedTextField(referenceEasting2, { referenceEasting2 = it }, label = { Text("المنهولة الثانية - Easting (E)") }, singleLine = true)
+                OutlinedTextField(referenceNorthing2, { referenceNorthing2 = it }, label = { Text("المنهولة الثانية - Northing (N)") }, singleLine = true)
+            }
             Text("تنبيه: إذا كان ملف DXF/DWG يحتوي UTM فقط، لا يمكن استنتاج الـ Zone من E/N وحدهما؛ أدخل موقعاً جغرافياً معروفاً أو اختر المنطقة يدوياً.")
         } },
-        confirmButton = { TextButton(onClick = {
-            val e0 = referenceEasting.toDoubleOrNull()
-            val n0 = referenceNorthing.toDoubleOrNull()
-            if (e0 == null || n0 == null || e0 !in 100000.0..900000.0 || n0 !in 0.0..10000000.0 || (utmZone.toIntOrNull() ?: 0) !in 1..60) {
-                status = "أدخل إحداثيات UTM صحيحة."
-            } else {
-                manholes = manholes.map { mh ->
-                    val (e, n) = localToUtm(mh.point, e0, n0)
-                    mh.copy(easting = e, northing = n, coordinatesKnown = true)
+        confirmButton = { Button(onClick = {
+            geoKeyboard?.hide()
+            geoFocusManager.clearFocus()
+            val zoneValue = utmZone.toIntOrNull()
+            val e1 = referenceEasting.trim().replace(',', '.').toDoubleOrNull()
+            val n1 = referenceNorthing.trim().replace(',', '.').toDoubleOrNull()
+            if (zoneValue !in 1..60) {
+                status = "رقم UTM Zone غير صحيح (1–60)."
+                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+            } else if (referenceCalibrationStep == 1) {
+                if (referenceDrawingPoint == null || e1 == null || n1 == null || e1 !in 100000.0..900000.0 || n1 !in 0.0..10000000.0) {
+                    status = "حدد المنهولة الأولى وأدخل إحداثيات E/N صحيحة."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                } else {
+                    referenceEasting = String.format(Locale.US, "%.3f", e1)
+                    referenceNorthing = String.format(Locale.US, "%.3f", n1)
+                    referenceCalibrationStep = 2
+                    showGeoDialog = false
+                    mode = "REFERENCE_POINT_2"
+                    status = "تم حفظ إحداثيات المنهولة الأولى. الآن المس مركز المنهولة الثانية في الرسم."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
-                showGeoDialog = false
-                status = "تم ضبط مرجع UTM Zone ${utmZone}N وتحديث إحداثيات المناهيل."
+            } else {
+                val e2 = referenceEasting2.trim().replace(',', '.').toDoubleOrNull()
+                val n2 = referenceNorthing2.trim().replace(',', '.').toDoubleOrNull()
+                val p1 = referenceDrawingPoint
+                val p2 = referenceDrawingPoint2
+                if (p1 == null || p2 == null || e1 == null || n1 == null || e2 == null || n2 == null ||
+                    e2 !in 100000.0..900000.0 || n2 !in 0.0..10000000.0 ||
+                    hypot((p2.x-p1.x).toDouble(), (p2.y-p1.y).toDouble()) < 1.0 ||
+                    hypot(e2-e1, n2-n1) < 0.01) {
+                    status = "تحقق من تحديد المنهولتين وإدخال إحداثياتهما؛ يجب أن تكون النقطتان مختلفتين."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                } else {
+                    val dx = (p2.x-p1.x).toDouble()
+                    val dy = (p2.y-p1.y).toDouble()
+                    val de = e2-e1
+                    val dn = n2-n1
+                    val denom = dx*dx + dy*dy
+                    val a = (dx*de + dy*dn) / denom
+                    val b = (dy*de - dx*dn) / denom
+                    manholes = manholes.map { mh ->
+                        val rx = (mh.point.x-p1.x).toDouble()
+                        val ry = (mh.point.y-p1.y).toDouble()
+                        mh.copy(easting = e1 + a*rx - b*ry, northing = n1 + b*rx + a*ry, coordinatesKnown = true)
+                    }
+                    referenceEasting = String.format(Locale.US, "%.3f", e1)
+                    referenceNorthing = String.format(Locale.US, "%.3f", n1)
+                    referenceEasting2 = String.format(Locale.US, "%.3f", e2)
+                    referenceNorthing2 = String.format(Locale.US, "%.3f", n2)
+                    showGeoDialog = false
+                    referenceCalibrationStep = 1
+                    status = "تمت معايرة الرسم من نقطتين UTM وتحديث إحداثيات جميع المناهيل."
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                }
             }
-        }) { Text("حفظ المرجع") } },
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (referenceCalibrationStep == 1) "حفظ الأولى والمتابعة" else "حفظ النقطتين ومعايرة الرسم") } },
         dismissButton = { TextButton(onClick = { showGeoDialog = false }) { Text("إلغاء") } }
     )
 
@@ -1952,7 +2716,7 @@ private fun ArkanApp() {
                 Text("أدخل إحداثيات WGS84 لنقطة مرجعية.")
             }
         }},
-        confirmButton={TextButton(onClick={showKmlDialog=false;kmlSaver.launch(if (importedKml != null || manholes.isNotEmpty()) "ARKAN_SEWER_NETWORK.kml" else "ARKAN_reference.kml")}) { Text("حفظ KML") }},
+        confirmButton={TextButton(onClick={showKmlDialog=false;status="تم طلب إنشاء ملف KML؛ اختر مجلد الحفظ من النافذة التالية.";Toast.makeText(context,status,Toast.LENGTH_SHORT).show();kmlSaver.launch(if (importedKml != null || manholes.isNotEmpty()) "ARKAN_SEWER_NETWORK.kml" else "ARKAN_reference.kml")}) { Text("حفظ KML") }},
         dismissButton={TextButton(onClick={showKmlDialog=false}) { Text("إلغاء") }}
     )
 }
@@ -2320,11 +3084,33 @@ private object DxfKmlImporter {
     private data class GeoPoint(val lon: Double, val lat: Double, val alt: Double)
     private data class DxfPosition(val east: Double, val north: Double, val alt: Double)
     private data class DxfLabel(val east: Double, val north: Double, val text: String)
-    fun convertManual(manholes: List<Manhole>, pipes: List<Pipe>, zone: Int): Pair<String, Int> {
+    fun convertManual(
+        manholes: List<Manhole>,
+        pipes: List<Pipe>,
+        zone: Int,
+        originEasting: Double,
+        originNorthing: Double
+    ): Pair<String, Int> {
         require(manholes.isNotEmpty()) { "لا توجد مناهيل للتصدير" }
+        require(zone in 1..60) { "رقم منطقة UTM يجب أن يكون بين 1 و60." }
+        require(originEasting in 100000.0..900000.0 && originNorthing in 0.0..10000000.0) {
+            "اضبط مرجع UTM للمشروع أولاً من زر UTM؛ لا يمكن تصدير الشبكة بإحداثيات صفرية."
+        }
+        // A manually placed manhole has local drawing coordinates and placeholder E/N.
+        // Derive its geographic position from the single project UTM origin instead.
+        // Keep coordinates aligned by list position, never by manhole label.
+        // This prevents duplicate/reused labels from assigning one manhole's location to another.
+        val utmPositions = manholes.map { mh ->
+            if (mh.coordinatesKnown && mh.easting in 100000.0..900000.0 && mh.northing in 0.0..10000000.0) {
+                mh.easting to mh.northing
+            } else {
+                localToUtm(mh.point, originEasting, originNorthing)
+            }
+        }
         val placemarks = StringBuilder()
-        manholes.forEach { mh ->
-            val geo = utmToWgs84(mh.easting, mh.northing, mh.altitude, zone)
+        manholes.forEachIndexed { manholeIndex, mh ->
+            val (east, north) = utmPositions[manholeIndex]
+            val geo = utmToWgs84(east, north, mh.altitude, zone)
             placemarks.append("<Placemark><name>${xmlEscape(mh.id)}</name><Point><coordinates>${fmt(geo.lon)},${fmt(geo.lat)},${fmt(geo.alt)}</coordinates></Point></Placemark>")
         }
         var exportedPipes = 0
@@ -2336,8 +3122,13 @@ private object DxfKmlImporter {
                 val startDistance = hypot((start.point.x - pipe.a.x).toDouble(), (start.point.y - pipe.a.y).toDouble())
                 val endDistance = hypot((end.point.x - pipe.b.x).toDouble(), (end.point.y - pipe.b.y).toDouble())
                 if (startDistance <= maxSnapPixels && endDistance <= maxSnapPixels) {
-                    val a = utmToWgs84(start.easting, start.northing, start.altitude, zone)
-                    val b = utmToWgs84(end.easting, end.northing, end.altitude, zone)
+                    val startIndex = manholes.indexOfFirst { it === start }
+                    val endIndex = manholes.indexOfFirst { it === end }
+                    if (startIndex < 0 || endIndex < 0) return@forEachIndexed
+                    val (startE, startN) = utmPositions[startIndex]
+                    val (endE, endN) = utmPositions[endIndex]
+                    val a = utmToWgs84(startE, startN, start.altitude, zone)
+                    val b = utmToWgs84(endE, endN, end.altitude, zone)
                     val name = xmlEscape("${pipe.layer} - Pipe ${index + 1}")
                     placemarks.append("<Placemark><name>$name</name><Style><LineStyle><color>ff00ffff</color><width>3</width></LineStyle></Style><LineString><tessellate>1</tessellate><coordinates>${fmt(a.lon)},${fmt(a.lat)},${fmt(a.alt)} ${fmt(b.lon)},${fmt(b.lat)},${fmt(b.alt)}</coordinates></LineString></Placemark>")
                     exportedPipes++
@@ -2345,7 +3136,7 @@ private object DxfKmlImporter {
             }
         }
         val kml = """<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ARKAN Manual Sewer Network - UTM 38N</name>$placemarks</Document></kml>"""
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ARKAN Manual Sewer Network - UTM Zone $zone</name>$placemarks</Document></kml>"""
         return kml to exportedPipes
     }
 
