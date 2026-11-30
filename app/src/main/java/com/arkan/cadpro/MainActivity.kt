@@ -218,10 +218,10 @@ private fun CadPaletteButton(icon: String, label: String, onClick: () -> Unit, s
                     ),
                 contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                Text(icon, color = if (activeTool) Color.White else Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
+                Text(icon, color = if (activeTool) Color(0xFFBDBDBD) else Color(0xFFFFDF70), fontSize = 19.sp, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(2.dp))
-            Text(label, color = Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
+            Text(label, color = if (activeTool) Color(0xFFBDBDBD) else Color(0xFFD8E5E0), fontSize = 8.sp, lineHeight = 9.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -247,11 +247,6 @@ private fun ZoomCircleButton(symbol: String, onClick: () -> Unit) {
 private fun ArkanApp() {
     val context = LocalContext.current
     var whiteCanvas by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("white_canvas", false)) }
-    var languageArabic by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("language_arabic", false)) }
-    LaunchedEffect(languageArabic) {
-        context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean("language_arabic", languageArabic).apply()
-    }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showOpenImportMenu by remember { mutableStateOf(false) }
@@ -279,6 +274,7 @@ private fun ArkanApp() {
     var cadRedo by remember { mutableStateOf(listOf<CadEntity>()) }
     var cadEditSelection by remember { mutableStateOf<Int?>(null) }
     var selectedCadEntity by remember { mutableStateOf<Int?>(null) }
+    var activeSelectionAction by remember { mutableStateOf<String?>(null) }
     var viewZoom by remember { mutableStateOf(1f) }
     var viewPanX by remember { mutableStateOf(0f) }
     var viewPanY by remember { mutableStateOf(0f) }
@@ -766,13 +762,6 @@ private fun ArkanApp() {
                     Text("CAD WORKSPACE", color = Color(0xFF9BAEAA), fontSize = 8.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(
-                        onClick = { languageArabic = !languageArabic },
-                        modifier = Modifier.width(58.dp).height(48.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFB71C1C), contentColor = Color.White),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252)),
-                        contentPadding = PaddingValues(2.dp)
-                    ) { Text(if (languageArabic) "EN" else "ع", color = Color.White, fontSize = 17.sp) }
                     CadPaletteButton("↶", "UNDO", {
                         if (cadEntities.isNotEmpty()) { cadRedo = cadRedo + cadEntities.last(); cadEntities = cadEntities.dropLast(1); status = "Undo: تم التراجع عن آخر عنصر CAD." }
                         else status = "لا توجد عناصر CAD للتراجع."
@@ -1342,7 +1331,7 @@ private fun ArkanApp() {
                     // Highlight the selected object in a clear selection color without
                     // changing its saved layer or original drawing color.
                     val isSelected = selectedCadEntity?.let { cadEntities.getOrNull(it) == entity } == true
-                    val entityColor = if (isSelected) Color(0xFFFF3030) else cadEntityColor(entity)
+                    val entityColor = if (isSelected) Color(0xFFFF9800) else cadEntityColor(entity)
                     val entityPathEffect = when (entity.lineType) {
                         "DASHED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 9f))
                         "DOTTED" -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2f, 7f))
@@ -1697,6 +1686,7 @@ private fun ArkanApp() {
                             },
                             action,
                             {
+                                activeSelectionAction = action
                                 when (action) {
                                     "DELETE" -> {
                                         cadRedo = cadRedo + selectedObject
