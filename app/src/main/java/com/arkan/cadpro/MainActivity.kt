@@ -3612,7 +3612,7 @@ private object DxfKmlImporter {
         }
         val labels = entities.filter { e ->
             val type = e.firstOrNull()?.value.orEmpty().uppercase(Locale.ROOT)
-            type == "TEXT" || type == "MTEXT"
+            type == "TEXT" || type == "MTEXT" || type == "ATTRIB" || type == "ATTDEF"
         }.mapNotNull { e ->
             val east = e.firstOrNull { it.code == 10 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
             val north = e.firstOrNull { it.code == 20 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
