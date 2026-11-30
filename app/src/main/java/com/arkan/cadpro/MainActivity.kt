@@ -1516,29 +1516,14 @@ private fun ArkanApp() {
                 }
             }
             Box(Modifier.fillMaxSize()) {
-                // Contextual selection and in-progress drawing controls are visible only when relevant.
-                if (mode == "SELECT" && selectedCadEntity != null && cadEntities.getOrNull(selectedCadEntity!!) != null) {
-                    Surface(
-                        color = Color(0xFFB3261E), contentColor = Color.White,
-                        shape = RoundedCornerShape(10.dp), shadowElevation = 8.dp,
-                        modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp)
-                            .clickable {
-                                val index = selectedCadEntity
-                                if (index != null && cadEntities.getOrNull(index) != null) {
-                                    cadRedo = cadRedo + cadEntities[index]
-                                    cadEntities = cadEntities.filterIndexed { i, _ -> i != index }
-                                    selectedCadEntity = null
-                                    status = "تم حذف العنصر المحدد فقط."
-                                }
-                            }
-                    ) { Text("🗑 DELETE", modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 15.sp) }
-                }
-                if (cadDraft.isNotEmpty() && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE", "ARC")) {
-                    Row(
-                        modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Match the circular + / − zoom controls; keep both actions directly tappable.
+                // Contextual drawing actions are grouped beside REPORT at the lower-left.
+                Row(
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                        .padding(start = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    if (cadDraft.isNotEmpty() && mode in listOf("LINE", "POLYLINE", "CIRCLE", "RECTANGLE", "ARC")) {
                         ZoomCircleButton("✓") {
                             val required = if (mode == "ARC") 3 else 2
                             if (cadDraft.size >= required) {
@@ -1555,6 +1540,25 @@ private fun ArkanApp() {
                             mode = "SELECT"
                             pipeStart = null
                             status = "تم إلغاء الرسم الجاري دون حذف الرسومات السابقة."
+                        }
+                    }
+                    if (mode == "SELECT" && selectedCadEntity != null && cadEntities.getOrNull(selectedCadEntity!!) != null) {
+                        ZoomCircleButton("🗑") {
+                            val index = selectedCadEntity
+                            if (index != null && cadEntities.getOrNull(index) != null) {
+                                cadRedo = cadRedo + cadEntities[index]
+                                cadEntities = cadEntities.filterIndexed { i, _ -> i != index }
+                                selectedCadEntity = null
+                                status = "تم حذف العنصر المحدد فقط."
+                            }
+                        }
+                    }
+                    Surface(color = Color(0xFFFFD400), shape = RoundedCornerShape(10.dp), shadowElevation = 5.dp,
+                        modifier = Modifier.clickable { showReportDialog = true }) {
+                        Row(Modifier.padding(horizontal = 9.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("▤", color = Color.Black, fontSize = 17.sp)
+                            Spacer(Modifier.width(4.dp))
+                            Text("REPORT", color = Color.Black, fontSize = 12.sp)
                         }
                     }
                 }
