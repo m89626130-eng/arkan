@@ -533,6 +533,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                 importedManholeCount = converted.manholeCount
                 importedManholes = converted.manholes
                 importedPaths = converted.paths
+                importedDrawingPaths = converted.drawingPaths
+                importedTextLabels = converted.textLabels
                 // Each imported drawing has its own fit-to-canvas coordinates.
                 // Clear any zoom/pan left by the previously viewed drawing.
                 viewZoom = 1f
@@ -573,6 +575,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     importedManholeCount = converted.manholeCount
                     importedManholes = converted.manholes
                     importedPaths = converted.paths
+                    importedDrawingPaths = converted.drawingPaths
+                    importedTextLabels = converted.textLabels
                 // Each imported drawing has its own fit-to-canvas coordinates.
                 // Clear any zoom/pan left by the previously viewed drawing.
                 viewZoom = 1f
@@ -617,6 +621,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     importedManholeCount = converted.second.manholeCount
                     importedManholes = converted.second.manholes
                     importedPaths = converted.second.paths
+                    importedDrawingPaths = converted.second.drawingPaths
+                    importedTextLabels = converted.second.textLabels
                     // Reset the previous viewport so the imported drawing's extents fit immediately.
                     viewZoom = 1f
                     viewPanX = 0f
@@ -1402,7 +1408,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                 translationY = viewPanY
             }) {
                 // Plain black CAD workspace: grid removed; drawing is allowed anywhere on the canvas.
-                if (importedPaths.isNotEmpty() || importedManholes.isNotEmpty()) {
+                if (importedDrawingPaths.isNotEmpty() || importedManholes.isNotEmpty()) {
                     val bounds = importedBounds
                     if (bounds != null) {
                         val minE = bounds[0]
@@ -1415,10 +1421,20 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         val offsetX = (size.width - spanE.toFloat() * fit) / 2f
                         val offsetY = (size.height - spanN.toFloat() * fit) / 2f
                         fun screenPoint(e: Double, n: Double) = Offset(offsetX + ((e - minE) * fit).toFloat(), offsetY + ((maxN - n) * fit).toFloat())
-                        importedPaths.forEach { path ->
+                        importedDrawingPaths.forEach { path ->
+                            val lineColor = pipeLayerColor(path.layer)
                             path.points.zipWithNext().forEach { (a, b) ->
-                                drawLine(pipeLayerColor(path.layer), screenPoint(a.first, a.second), screenPoint(b.first, b.second), 4f)
+                                drawLine(lineColor, screenPoint(a.first, a.second), screenPoint(b.first, b.second), 1.5f)
                             }
+                        }
+                        // Keep original CAD annotations visible, but reduce clutter when zoomed far out.
+                        if (viewZoom >= 0.45f) importedTextLabels.forEach { label ->
+                            val p = screenPoint(label.easting, label.northing)
+                            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = if (whiteCanvas) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                                textSize = (label.height.toFloat() * fit).coerceIn(5f, 22f)
+                            }
+                            drawContext.canvas.nativeCanvas.drawText(label.text.replace("\\n", " ").take(120), p.x, p.y, paint)
                         }
                         importedManholes.forEach { mh ->
                             val p = screenPoint(mh.easting, mh.northing)
@@ -2488,6 +2504,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                 importedManholeCount = 0
                 importedManholes = emptyList()
                 importedPaths = emptyList()
+                importedDrawingPaths = emptyList()
+                importedTextLabels = emptyList()
                 importedDiameterLengths = emptyMap()
                 importedUnclassifiedGeometryLength = 0.0
                 dxfFileName = "لم يتم اختيار ملف"
