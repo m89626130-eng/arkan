@@ -1225,16 +1225,14 @@ private fun ArkanApp() {
                                     val dx = (tap.x-first.x) / PX_PER_METER
                                     val dy = -(tap.y-first.y) / PX_PER_METER
                                     val angle = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
-                                    cadEntities = cadEntities +
-                                        CadEntity("LINE", listOf(first, tap), currentCadLayer) +
-                                        CadEntity("MEASURE_DIMENSION", listOf(first, tap), "0", color = 0xFF00E5E5)
+                                    cadEntities = cadEntities + CadEntity("LINE", listOf(first, tap), currentCadLayer)
                                     cadRedo = emptyList()
                                     measureLengthValue = lengthM
                                     measureAngleValue = angle
                                     measureDeltaX = dx.toDouble()
                                     measureDeltaY = dy.toDouble()
                                     measureLastResult = "Length: %.3f m  |  Angle: %.2f°".format(Locale.US, lengthM, angle)
-                                    showMeasurePanel = true
+                                    showMeasurePanel = false
                                     status = measureLastResult
                                     cadDraft = emptyList()
                                 }
@@ -1516,10 +1514,10 @@ private fun ArkanApp() {
                 }
             }
             Box(Modifier.fillMaxSize()) {
-                // Contextual drawing actions are grouped beside REPORT at the lower-left.
+                // Contextual drawing actions share one horizontal row with the single REPORT button.
                 Row(
-                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
@@ -1580,16 +1578,6 @@ private fun ArkanApp() {
                             Spacer(Modifier.width(10.dp))
                             Text("X", color = Color(0xFFFFD166), fontSize = 18.sp,
                                 modifier = Modifier.clickable { showMeasurePanel = false })
-                        }
-                    }
-                }
-                Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp)) {
-                    Surface(color = Color(0xFFFFD400), shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp), shadowElevation = 5.dp,
-                        modifier = Modifier.clickable { showReportDialog = true }) {
-                        Row(Modifier.padding(horizontal = 9.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("▤", color = Color.Black, fontSize = 17.sp)
-                            Spacer(Modifier.width(4.dp))
-                            Text("REPORT", color = Color.Black, fontSize = 12.sp)
                         }
                     }
                 }
