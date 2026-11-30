@@ -3589,7 +3589,7 @@ private object DxfKmlImporter {
         // structural blocks and caused unrelated yellow manhole markers and
         // oversized drawing extents when those inserts were far from the network.
         val manholeIdentifier = Regex(
-            """(?i)(^|[^A-Z0-9])(MANHOLE|CHAMBER|MH[-_ ]?\\d*|SSWR|SEWER|SWR)([^A-Z0-9]|$)"""
+            """(?i)(^|[^A-Z0-9])(MANHOLE|CHAMBER|MH[-_ ]?\d*|SSWR|SEWER|SWR)([^A-Z0-9]|$)"""
         )
         val structurePositions = entities.filter { e ->
             val block = e.firstOrNull { it.code == 2 }?.value.orEmpty()
