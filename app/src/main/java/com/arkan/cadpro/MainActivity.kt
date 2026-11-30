@@ -1764,7 +1764,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                     status="اسحب مقبض التدوير حول العنصر حتى 360 درجة."
                                 },onDrag={ change,amount ->
                                     change.consume(); dragX+=amount.x; dragY+=amount.y
-                                    val angle=atan2((dragY).toDouble(),(rightX-centerX+dragX).toDouble())
+                                    val angle=atan2((startY+dragY-size.height/2f).toDouble(),(startX+dragX-size.width/2f).toDouble())
                                     var delta=Math.toDegrees(angle-previousAngle)
                                     if(delta>180.0) delta-=360.0
                                     if(delta< -180.0) delta+=360.0
