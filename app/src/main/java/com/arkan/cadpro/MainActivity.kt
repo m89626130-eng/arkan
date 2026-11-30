@@ -846,9 +846,6 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         if (cadRedo.isNotEmpty()) { cadEntities = cadEntities + cadRedo.last(); cadRedo = cadRedo.dropLast(1); status = "Redo: تمت إعادة آخر خطوة." }
                         else status = "لا توجد خطوة لإعادتها."
                     })
-                    CadPaletteButton("▣", "SAVE DWG", {
-                        dwgSaver.launch("ARKAN_DRAWING.dwg")
-                    })
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -2000,7 +1997,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     "DIMENSION" -> listOf("ALIGNED" to "↗", "LINEAR" to "↔", "ANGULAR" to "∠")
                     "DIAMETER" -> listOf("RADIUS" to "R", "DIAMETER" to "Ø", "ARC LENGTH" to "⌒")
                     "SEWER NETWORK" -> listOf("PIPE" to "━", "MANHOLE" to "◉", "DIAMETER" to "Ø", "SLOPE" to "%")
-                    "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎", "DXF" to "⌘", "DWG" to "▧")
+                    "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎")
                     else -> emptyList()
                 }
                 commandItems.forEach { (tool, icon) ->
@@ -2063,8 +2060,6 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                 "CSV" -> csvSaver.launch("ARKAN_Quantity_Report.csv")
                                 "PDF" -> pdfSaver.launch("ARKAN_Report.pdf")
                                 "KML" -> showKmlDialog = true
-                                "DXF" -> dxfSaver.launch("ARKAN_Sewer_Network.dxf")
-                                "DWG" -> dwgSaver.launch("ARKAN_Sewer_Network.dwg")
                             }
                             else -> when (tool) {
                                 "PIPE" -> { mode = "PIPE"; pipeStart = null; status = "حدد نقطة بداية الأنبوب ثم نهايته." }
