@@ -276,6 +276,11 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
     var cadEditSelection by remember { mutableStateOf<Int?>(null) }
     var selectedCadEntity by remember { mutableStateOf<Int?>(null) }
     var activeSelectionAction by remember { mutableStateOf<String?>(null) }
+    var showCadEntityEditDialog by remember { mutableStateOf(false) }
+    var cadEntityEditIndex by remember { mutableStateOf<Int?>(null) }
+    var cadEditPrimary by remember { mutableStateOf("") }
+    var cadEditSecondary by remember { mutableStateOf("") }
+    var cadEditPolyLengths by remember { mutableStateOf("") }
     var viewZoom by remember { mutableStateOf(1f) }
     var viewPanX by remember { mutableStateOf(0f) }
     var viewPanY by remember { mutableStateOf(0f) }
@@ -1608,6 +1613,87 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             Text("REPORT", color = Color.Black, fontSize = 12.sp)
                         }
                     }
+                }
+                // Floating EDIT and 360-degree touch-rotation handles for the selected object.
+                val handleIndex = selectedCadEntity?.takeIf { mode == "SELECT" && it in cadEntities.indices }
+                val handleEntity = handleIndex?.let { cadEntities[it] }
+                if (handleEntity != null && handleEntity.points.isNotEmpty()) {
+                    val pts = if (handleEntity.type == "RECTANGLE" && handleEntity.points.size >= 2) {
+                        val a=handleEntity.points[0]; val b=handleEntity.points[1]
+                        listOf(a,Offset(b.x,a.y),b,Offset(a.x,b.y))
+                    } else if (handleEntity.type == "CIRCLE" && handleEntity.points.size >= 2) {
+                        val c=handleEntity.points[0]; val r=hypot((handleEntity.points[1].x-c.x).toDouble(),(handleEntity.points[1].y-c.y).toDouble()).toFloat()
+                        listOf(Offset(c.x-r,c.y-r),Offset(c.x+r,c.y+r))
+                    } else handleEntity.points
+                    val minX=pts.minOf { it.x }; val maxX=pts.maxOf { it.x }
+                    val minY=pts.minOf { it.y }; val maxY=pts.maxOf { it.y }
+                    val cx=(minX+maxX)/2f; val cy=(minY+maxY)/2f
+                    val centerX=cx*viewZoom+viewPanX; val centerY=cy*viewZoom+viewPanY
+                    val density=context.resources.displayMetrics.density
+                    val rightX=maxX*viewZoom+viewPanX+30f*density
+                    val handlePx=42f*density
+                    Box(
+                        Modifier.offset { IntOffset((rightX-handlePx/2).roundToInt(),(centerY-handlePx/2).roundToInt()) }
+                            .size(42.dp)
+                            .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
+                            .border(2.dp,Color(0xFFFF9800),androidx.compose.foundation.shape.CircleShape)
+                            .pointerInput(handleIndex) {
+                                var dragX=0f; var dragY=0f; var previousAngle=0.0
+                                detectDragGestures(onDragStart={
+                                    dragX=0f; dragY=0f
+                                    previousAngle=atan2((centerY-centerY).toDouble(),(rightX-centerX).toDouble())
+                                    activeSelectionAction="ROTATE"
+                                    status="اسحب مقبض التدوير حول العنصر حتى 360 درجة."
+                                },onDrag={ change,amount ->
+                                    change.consume(); dragX+=amount.x; dragY+=amount.y
+                                    val angle=atan2((dragY).toDouble(),(rightX-centerX+dragX).toDouble())
+                                    var delta=Math.toDegrees(angle-previousAngle)
+                                    if(delta>180.0) delta-=360.0
+                                    if(delta< -180.0) delta+=360.0
+                                    val idx=handleIndex
+                                    if(idx!=null && idx in cadEntities.indices && kotlin.math.abs(delta)>0.001) {
+                                        val entity=cadEntities[idx]
+                                        fun rot(p:Offset):Offset {
+                                            val rad=Math.toRadians(delta); val dx=p.x-cx; val dy=p.y-cy
+                                            return Offset((cx+dx*cos(rad)-dy*sin(rad)).toFloat(),(cy+dx*sin(rad)+dy*cos(rad)).toFloat())
+                                        }
+                                        val updated=when(entity.type) {
+                                            "CIRCLE" -> entity
+                                            "RECTANGLE" -> {
+                                                val a=entity.points[0]; val b=entity.points[1]
+                                                val corners=listOf(a,Offset(b.x,a.y),b,Offset(a.x,b.y)).map(::rot)
+                                                entity.copy(type="POLYLINE",points=corners+listOf(corners.first()))
+                                            }
+                                            else -> entity.copy(points=entity.points.map(::rot))
+                                        }
+                                        cadEntities=cadEntities.toMutableList().also { it[idx]=updated }
+                                        cadRedo=emptyList(); previousAngle=angle
+                                    }
+                                },onDragEnd={ status="اكتمل التدوير باللمس." })
+                            },
+                        contentAlignment=androidx.compose.ui.Alignment.Center
+                    ) { Text("↻",color=Color(0xFFFFC857),fontSize=25.sp) }
+                    Box(
+                        Modifier.offset { IntOffset((rightX-handlePx/2).roundToInt(),(centerY-handlePx/2-48f*density).roundToInt()) }
+                            .size(42.dp)
+                            .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
+                            .border(2.dp,Color(0xFFFFC857),androidx.compose.foundation.shape.CircleShape)
+                            .clickable {
+                                val idx=handleIndex
+                                if(idx!=null && idx in cadEntities.indices) {
+                                    val e=cadEntities[idx]; cadEntityEditIndex=idx
+                                    when(e.type) {
+                                        "LINE" -> { val a=e.points[0]; val b=e.points[1]; cadEditPrimary=String.format(Locale.US,"%.3f",hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())/PX_PER_METER); cadEditSecondary=String.format(Locale.US,"%.2f",(Math.toDegrees(atan2((a.y-b.y).toDouble(),(b.x-a.x).toDouble()))+360.0)%360.0) }
+                                        "POLYLINE" -> cadEditPolyLengths=e.points.zipWithNext().joinToString(",") { (a,b)->String.format(Locale.US,"%.3f",hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())/PX_PER_METER) }
+                                        "CIRCLE" -> cadEditPrimary=String.format(Locale.US,"%.3f",hypot((e.points[1].x-e.points[0].x).toDouble(),(e.points[1].y-e.points[0].y).toDouble())/PX_PER_METER)
+                                        "RECTANGLE" -> { cadEditPrimary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].x-e.points[0].x)/PX_PER_METER); cadEditSecondary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].y-e.points[0].y)/PX_PER_METER) }
+                                        else -> { cadEditPrimary=""; cadEditSecondary="" }
+                                    }
+                                    showCadEntityEditDialog=true
+                                }
+                            },
+                        contentAlignment=androidx.compose.ui.Alignment.Center
+                    ) { Text("✎",color=Color(0xFFFFD54F),fontSize=22.sp) }
                 }
                 // Measurement feedback remains over the CAD viewport, not on a separate page.
                 if (showMeasurePanel && measureLastResult.isNotBlank()) {
