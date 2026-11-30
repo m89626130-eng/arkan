@@ -523,6 +523,11 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                 importedManholeCount = converted.manholeCount
                 importedManholes = converted.manholes
                 importedPaths = converted.paths
+                // Each imported drawing has its own fit-to-canvas coordinates.
+                // Clear any zoom/pan left by the previously viewed drawing.
+                viewZoom = 1f
+                viewPanX = 0f
+                viewPanY = 0f
                 importedDiameterLengths = converted.diameterLengths
                 importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
                 dxfFileName = uri.lastPathSegment ?: "DXF"
@@ -558,6 +563,11 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     importedManholeCount = converted.manholeCount
                     importedManholes = converted.manholes
                     importedPaths = converted.paths
+                // Each imported drawing has its own fit-to-canvas coordinates.
+                // Clear any zoom/pan left by the previously viewed drawing.
+                viewZoom = 1f
+                viewPanX = 0f
+                viewPanY = 0f
                     importedDiameterLengths = converted.diameterLengths
                     importedUnclassifiedGeometryLength = converted.unclassifiedGeometryLength
                     dxfFileName = uri.lastPathSegment ?: "DWG"
@@ -597,6 +607,10 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     importedManholeCount = converted.second.manholeCount
                     importedManholes = converted.second.manholes
                     importedPaths = converted.second.paths
+                    // Reset the previous viewport so the imported drawing's extents fit immediately.
+                    viewZoom = 1f
+                    viewPanX = 0f
+                    viewPanY = 0f
                     importedDiameterLengths = converted.second.diameterLengths
                     importedUnclassifiedGeometryLength = converted.second.unclassifiedGeometryLength
                     dxfFileName = uri.lastPathSegment ?: if (isDwg) "DWG" else "DXF"
