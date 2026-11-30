@@ -436,7 +436,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
 
     // Imported geometry is fitted to the canvas; viewport transforms are reset on every successful import.
     // Cache imported drawing extents: do not flatten and scan every coordinate on every frame.
-    val importedBounds = remember(importedPaths, importedManholes) {
+    val importedBounds = remember(importedDrawingPaths, importedTextLabels, importedManholes) {
         var minE = Double.POSITIVE_INFINITY
         var maxE = Double.NEGATIVE_INFINITY
         var minN = Double.POSITIVE_INFINITY
@@ -3452,13 +3452,7 @@ private object DxfKmlImporter {
         val importedPaths = mutableListOf<ImportedPath>()
         val drawingPaths = mutableListOf<ImportedPath>()
         // Use named pipe layers to exclude site boundaries and decorative geometry from pipe quantities.
-        val hasNamedPipeLayers = entities.any { entity ->
-            val type = entity.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: ""
-            val layerName = entity.firstOrNull { it.code == 8 }?.value.orEmpty()
-            type in setOf("LINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC", "SPLINE", "ELLIPSE") &&
-                isPipeLayerName(layerName)
-        }
-        // Only recognize explicit sewer manhole/chamber identifiers.
+                // Only recognize explicit sewer manhole/chamber identifiers.
         // "STRUCT" was intentionally removed: it also matches building/house
         // structural blocks and caused unrelated yellow manhole markers and
         // oversized drawing extents when those inserts were far from the network.
