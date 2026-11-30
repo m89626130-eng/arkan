@@ -999,6 +999,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             val hit = cadEntities.indices.minByOrNull { cadEntityDistance(tap, cadEntities[it]) }
                                 ?.takeIf { cadEntityDistance(tap, cadEntities[it]) <= 28f }
                             selectedCadEntity = hit
+                            activeSelectionAction = null
                             status = if (hit != null) "تم تحديد ${cadEntities[hit].type}. اضغط DELETE للحذف أو المس مكاناً فارغاً لإلغاء التحديد."
                                 else "تم إلغاء تحديد العنصر."
                         }
@@ -1765,7 +1766,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                     }
                                 }
                             },
-                            selected = false
+                            activeTool = activeSelectionAction == action
                         )
                     }
                 }
