@@ -796,29 +796,6 @@ private fun ArkanApp() {
                     }
                 }
                 CadPaletteButton("⌫", "CLEAR", { showClearConfirm = true })
-                CadPaletteButton("⌖", "X,Y", {
-                    if (!coordinateCursorActive) {
-                        coordinateCursorActive = true
-                        showCoordinateReadout = true
-                        coordinateCursorPoint = lastCoordinateTap ?: Offset(300f, 300f)
-                        coordinateCursorSnapped = false
-                        status = "حرّك سهم X,Y إلى الركن أو بداية/نهاية الخط؛ سيظهر + عند نقطة الالتقاط."
-                    } else {
-                        val p = coordinateCursorPoint
-                        if (p != null) {
-                            val x = p.x / PX_PER_METER
-                            val y = -p.y / PX_PER_METER
-                            val e0 = referenceEasting.toDoubleOrNull()
-                            val n0 = referenceNorthing.toDoubleOrNull()
-                            status = if (e0 != null && n0 != null)
-                                "X: %.3f | Y: %.3f | E: %.3f | N: %.3f".format(Locale.US,x,y,e0+x,n0+y)
-                            else "X: %.3f m | Y: %.3f m".format(Locale.US,x,y)
-                            lastCoordinateTap = p
-                        }
-                        coordinateCursorActive = false
-                        showCoordinateReadout = false
-                    }
-                }, selected = coordinateCursorActive)
             }
             Spacer(Modifier.height(2.dp))
             // Keep pointer handlers synchronized with the latest transform without restarting an active gesture.
