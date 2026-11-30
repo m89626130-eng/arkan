@@ -94,7 +94,7 @@ private fun wgs84ToUtm(longitude: Double, latitude: Double, zone: Int): Pair<Dou
 }
 private data class Pipe(val a: Offset, val b: Offset, val layer: String)
 private data class CadLayer(val name: String, val color: Long, val visible: Boolean = true, val locked: Boolean = false)
-private data class CadEntity(val type: String, val points: List<Offset>, val layer: String = "0", val text: String = "", val color: Long? = null)
+private data class CadEntity(val type: String, val points: List<Offset>, val layer: String = "0", val text: String = "", val color: Long? = null, val lineType: String = "CONTINUOUS")
 private fun segmentDistance(p: Offset, a: Offset, b: Offset): Float {
     val dx=b.x-a.x; val dy=b.y-a.y
     val len2=dx*dx+dy*dy
@@ -1660,6 +1660,70 @@ private fun ArkanApp() {
             Spacer(Modifier.height(2.dp))
 
             Spacer(Modifier.height(3.dp))
+            val contextualSelection = selectedCadEntity?.takeIf { it in cadEntities.indices }
+            if (mode == "SELECT" && contextualSelection != null) {
+                val selectedIndex = contextualSelection
+                val selectedObject = cadEntities[selectedIndex]
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .background(Color(0xFF263238), RoundedCornerShape(10.dp)).padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("SELECTED", color = Color(0xFFFFD54F), fontSize = 10.sp)
+                    listOf("DELETE", "COPY", "MOVE", "ROTATE", "MIRROR", "SELECT", "COLOR", "LINE TYPE").forEach { action ->
+                        CadPaletteButton(
+                            when (action) {
+                                "DELETE" -> "DEL"; "COPY" -> "COPY"; "MOVE" -> "MOVE"
+                                "ROTATE" -> "ROT"; "MIRROR" -> "MIR"; "SELECT" -> "＋"
+                                "COLOR" -> "COLOR"; else -> "LT"
+                            },
+                            action,
+                            {
+                                when (action) {
+                                    "DELETE" -> {
+                                        cadRedo = cadRedo + selectedObject
+                                        cadEntities = cadEntities.filterIndexed { i, _ -> i != selectedIndex }
+                                        selectedCadEntity = null
+                                        status = "Selected object deleted."
+                                    }
+                                    "COPY", "MOVE", "ROTATE", "MIRROR" -> {
+                                        cadEditSelection = selectedIndex
+                                        cadDraft = emptyList()
+                                        mode = action
+                                        status = when (action) {
+                                            "ROTATE" -> "Select rotation center, then start and end angle points."
+                                            "MIRROR" -> "Select two points for the mirror axis."
+                                            else -> "Select the destination point for $action."
+                                        }
+                                    }
+                                    "SELECT" -> {
+                                        selectedCadEntity = null
+                                        mode = "SELECT"
+                                        status = "Tap another drawing object to select it."
+                                    }
+                                    "COLOR" -> {
+                                        cadEntities = cadEntities.toMutableList().also { it[selectedIndex] = it[selectedIndex].copy(color = cadColorValue) }
+                                        cadRedo = emptyList()
+                                        status = "Selected object color updated."
+                                    }
+                                    "LINE TYPE" -> {
+                                        val nextType = when (selectedObject.lineType) {
+                                            "CONTINUOUS" -> "DASHED"
+                                            "DASHED" -> "DOTTED"
+                                            else -> "CONTINUOUS"
+                                        }
+                                        cadEntities = cadEntities.toMutableList().also { it[selectedIndex] = it[selectedIndex].copy(lineType = nextType) }
+                                        cadRedo = emptyList()
+                                        status = "Line type: $nextType"
+                                    }
+                                }
+                            },
+                            selected = false
+                        )
+                    }
+                }
+            }
             if (selectedCadTab == "EDIT") {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(cadOffsetDistance, { cadOffsetDistance = it }, label = { Text("OFFSET m") }, modifier = Modifier.weight(1f), singleLine = true)
