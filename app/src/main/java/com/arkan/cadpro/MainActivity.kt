@@ -249,6 +249,7 @@ private fun ArkanApp() {
     var whiteCanvas by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("white_canvas", false)) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showOpenImportMenu by remember { mutableStateOf(false) }
     LaunchedEffect(whiteCanvas) {
         context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("white_canvas", whiteCanvas).apply()
@@ -772,8 +773,28 @@ private fun ArkanApp() {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CadPaletteButton("⚙", "SETTINGS", { showDisplaySettings = true })
                 CadPaletteButton("⌖", "UTM", { showGeoDialog = true })
-                CadPaletteButton("⇧", "OPEN DXF", { dxfPicker.launch(arrayOf("*/*")) })
-                CadPaletteButton("⇧", "OPEN DWG", { dwgPicker.launch(arrayOf("*/*")) })
+                Box {
+                    CadPaletteButton("⇧", "OPEN IMPORT", { showOpenImportMenu = true })
+                    DropdownMenu(
+                        expanded = showOpenImportMenu,
+                        onDismissRequest = { showOpenImportMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("DXF") },
+                            onClick = {
+                                showOpenImportMenu = false
+                                dxfPicker.launch(arrayOf("*/*"))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("DWG") },
+                            onClick = {
+                                showOpenImportMenu = false
+                                dwgPicker.launch(arrayOf("*/*"))
+                            }
+                        )
+                    }
+                }
                 CadPaletteButton("⌫", "CLEAR", { showClearConfirm = true })
                 CadPaletteButton("⌖", "X,Y", {
                     if (!coordinateCursorActive) {
