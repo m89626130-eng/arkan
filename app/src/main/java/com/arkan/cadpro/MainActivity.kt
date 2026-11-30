@@ -144,6 +144,24 @@ private fun arcPoints(points: List<Offset>, steps: Int = 48): List<Offset> {
     val sweep=if(midSweep<=endSweep) endSweep else endSweep-2.0*PI
     return (0..steps).map { i -> val angle=start+sweep*i/steps; Offset((cx+radius*cos(angle)).toFloat(),(cy+radius*sin(angle)).toFloat()) }
 }
+private fun arcCenterSweep(points: List<Offset>): Triple<Double,Double,Double>? {
+    if(points.size!=3) return null
+    val a=points[0]; val m=points[1]; val b=points[2]
+    val d=2.0*(a.x.toDouble()*(m.y-b.y)+m.x.toDouble()*(b.y-a.y)+b.x.toDouble()*(a.y-m.y))
+    if(kotlin.math.abs(d)<1e-8) return null
+    val aa=a.x.toDouble()*a.x+a.y.toDouble()*a.y
+    val mm=m.x.toDouble()*m.x+m.y.toDouble()*m.y
+    val bb=b.x.toDouble()*b.x+b.y.toDouble()*b.y
+    val cx=(aa*(m.y-b.y)+mm*(b.y-a.y)+bb*(a.y-m.y))/d
+    val cy=(aa*(b.x-m.x)+mm*(a.x-b.x)+bb*(m.x-a.x))/d
+    val start=atan2(a.y-cy,a.x-cx)
+    val mid=atan2(m.y-cy,m.x-cx)
+    val end=atan2(b.y-cy,b.x-cx)
+    fun ccw(v:Double)=(v%(2.0*PI)+2.0*PI)%(2.0*PI)
+    val midSweep=ccw(mid-start); val endSweep=ccw(end-start)
+    val sweep=if(midSweep<=endSweep) endSweep else endSweep-2.0*PI
+    return Triple(cx,cy,sweep)
+}
 private data class ImportedPath(val layer: String, val points: List<Pair<Double, Double>>)
 private fun isPipeLayerName(layer: String): Boolean =
     Regex("(?i)(PIPE|SEWER|SWR|SSWR|DRAIN|STORM|RAIN|WASTE|GRAVITY|250|315|400|500|600|700|مجرى|انبوب|أنبوب|صرف|مجاري|امطار|أمطار)").containsMatchIn(layer)
@@ -1637,7 +1655,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             .size(42.dp)
                             .background(Color(0xFF263238),androidx.compose.foundation.shape.CircleShape)
                             .border(2.dp,Color(0xFFFF9800),androidx.compose.foundation.shape.CircleShape)
-                            .pointerInput(handleIndex) {
+                            .pointerInput(handleIndex, viewZoom, viewPanX, viewPanY) {
                                 var dragX=0f; var dragY=0f; var previousAngle=0.0
                                 detectDragGestures(onDragStart={
                                     dragX=0f; dragY=0f
@@ -1687,6 +1705,14 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                         "POLYLINE" -> cadEditPolyLengths=e.points.zipWithNext().joinToString(",") { (a,b)->String.format(Locale.US,"%.3f",hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())/PX_PER_METER) }
                                         "CIRCLE" -> cadEditPrimary=String.format(Locale.US,"%.3f",hypot((e.points[1].x-e.points[0].x).toDouble(),(e.points[1].y-e.points[0].y).toDouble())/PX_PER_METER)
                                         "RECTANGLE" -> { cadEditPrimary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].x-e.points[0].x)/PX_PER_METER); cadEditSecondary=String.format(Locale.US,"%.3f",kotlin.math.abs(e.points[1].y-e.points[0].y)/PX_PER_METER) }
+                                        "ARC" -> {
+                                            val info=arcCenterSweep(e.points)
+                                            if(info!=null) {
+                                                val radius=hypot((e.points[0].x-info.first).toDouble(),(e.points[0].y-info.second).toDouble())/PX_PER_METER
+                                                cadEditPrimary=String.format(Locale.US,"%.3f",radius)
+                                                cadEditSecondary=String.format(Locale.US,"%.2f",Math.toDegrees(info.third))
+                                            } else { cadEditPrimary=""; cadEditSecondary="" }
+                                        }
                                         else -> { cadEditPrimary=""; cadEditSecondary="" }
                                     }
                                     showCadEntityEditDialog=true
@@ -2378,7 +2404,10 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                             OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("WIDTH (m)") }, singleLine=true)
                             OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("HEIGHT (m)") }, singleLine=true)
                         }
-                        "ARC" -> Text("ARC editing: use the touch rotation handle to rotate. Radius and sweep editing is not yet supported.", color=Color.LightGray)
+                        "ARC" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("RADIUS (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("SWEEP ANGLE (°)") }, singleLine=true)
+                        }
                         else -> Text("Dimension editing is not supported for this entity type yet.", color=Color.LightGray)
                     }
                 }
@@ -2423,6 +2452,19 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                     val a=entity.points[0]; val b=entity.points[1]
                                     val sx=if(b.x>=a.x) 1f else -1f; val sy=if(b.y>=a.y) 1f else -1f
                                     entity.copy(points=listOf(a,Offset(a.x+sx*(width*PX_PER_METER).toFloat(),a.y+sy*(height*PX_PER_METER).toFloat())))
+                                }
+                            }
+                            "ARC" -> {
+                                val radius=cadEditPrimary.toDoubleOrNull()
+                                val sweepDegrees=cadEditSecondary.toDoubleOrNull()
+                                val info=arcCenterSweep(entity.points)
+                                if(radius==null || radius<=0.0 || sweepDegrees==null || kotlin.math.abs(sweepDegrees)<=0.01 || kotlin.math.abs(sweepDegrees)>=360.0 || info==null) null
+                                else {
+                                    val cx=info.first; val cy=info.second
+                                    val start=atan2((entity.points[0].y-cy).toDouble(),(entity.points[0].x-cx).toDouble())
+                                    val sweep=Math.toRadians(sweepDegrees)
+                                    fun pointAt(angle:Double)=Offset((cx+radius*PX_PER_METER*cos(angle)).toFloat(),(cy+radius*PX_PER_METER*sin(angle)).toFloat())
+                                    entity.copy(points=listOf(pointAt(start),pointAt(start+sweep/2.0),pointAt(start+sweep)))
                                 }
                             }
                             else -> entity
