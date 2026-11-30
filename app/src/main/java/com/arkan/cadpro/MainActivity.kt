@@ -1919,7 +1919,18 @@ private fun ArkanApp() {
                         "DRAW", "EDIT" -> mode == tool
                         "MEASURE" -> mode == when (tool) { "DISTANCE" -> "MEASURE_DISTANCE"; "AREA" -> "MEASURE_AREA"; "ARC LENGTH" -> "MEASURE_ARC_LENGTH"; else -> "MEASURE_ID_POINT" }
                         "DIMENSION", "DIAMETER" -> mode == "DIM_" + tool.replace(" ", "_")
-                        "SEWER NETWORK" -> mode == tool
+                        "SEWER NETWORK" -> when (tool) {
+                            "PIPE" -> mode == "PIPE"
+                            "MANHOLE" -> showManholeDialog
+                            "DIAMETER" -> showPipeDiameterMenu
+                            "SLOPE" -> showSlopeDialog
+                            else -> false
+                        }
+                        "LAYER" -> when (tool) {
+                            "CURRENT LAYER" -> showLayerMenu
+                            "LOCK/UNLOCK" -> cadLayers.firstOrNull { it.name == currentCadLayer }?.locked == true
+                            else -> false
+                        }
                         "COLOR" -> mode == "COLOR"
                         else -> false
                     })
