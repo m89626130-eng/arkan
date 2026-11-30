@@ -3137,6 +3137,120 @@ private object DxfKmlImporter {
     private data class GeoPoint(val lon: Double, val lat: Double, val alt: Double)
     private data class DxfPosition(val east: Double, val north: Double, val alt: Double)
     private data class DxfLabel(val east: Double, val north: Double, val text: String)
+
+    // Lightweight first-pass renderer: extract common visible geometry before the
+    // sewer/KML analysis expands blocks, labels and quantities.
+    fun preview(raw: String): List<ImportedPath> {
+        val lines = raw.replace("\\r\\n", "\\n").replace('\\r', '\\n').lines()
+        val pairs = lines.chunked(2).mapNotNull { row ->
+            if (row.size < 2) null else row[0].trim().toIntOrNull()?.let { PairCode(it, row[1].trim()) }
+        }
+        if (pairs.isEmpty()) return emptyList()
+        var unitCode = 0
+        var i = 0
+        while (i + 1 < pairs.size) {
+            if (pairs[i].code == 9 && pairs[i].value.equals("$" + "INSUNITS", true)) {
+                unitCode = pairs.getOrNull(i + 1)?.takeIf { it.code == 70 }?.value?.toIntOrNull() ?: 0
+                break
+            }
+            i++
+        }
+        var scale = when (unitCode) {
+            1 -> 0.0254; 2 -> 0.3048; 4 -> 0.001; 5 -> 0.01; 6 -> 1.0; 10 -> 0.9144
+            14 -> 0.1; 15 -> 10.0; 16 -> 100.0; 7 -> 1000.0
+            else -> 1.0
+        }
+        var section = -1
+        i = 0
+        while (i + 1 < pairs.size) {
+            if (pairs[i].code == 0 && pairs[i].value.equals("SECTION", true) &&
+                pairs[i + 1].code == 2 && pairs[i + 1].value.equals("ENTITIES", true)) {
+                section = i + 2; break
+            }
+            i++
+        }
+        if (section < 0) return emptyList()
+        if (scale != 1.0) {
+            var east: Double? = null; var north: Double? = null
+            for (j in section until pairs.size) {
+                val p = pairs[j]
+                if (p.code == 0 && p.value.equals("ENDSEC", true)) break
+                if (p.code == 10 && east == null) east = p.value.toDoubleOrNull()
+                if (p.code == 20 && north == null) north = p.value.toDoubleOrNull()
+                if (east != null && north != null) break
+            }
+            if (east != null && north != null && east!! in 100000.0..900000.0 && north!! in 0.0..10000000.0) scale = 1.0
+        }
+        val records = mutableListOf<List<PairCode>>()
+        var current = mutableListOf<PairCode>()
+        for (p in pairs.drop(section)) {
+            if (p.code == 0 && p.value.equals("ENDSEC", true)) {
+                if (current.isNotEmpty()) records.add(current)
+                break
+            }
+            if (p.code == 0) {
+                if (current.isNotEmpty()) records.add(current)
+                current = mutableListOf(p)
+            } else if (current.isNotEmpty()) current.add(p)
+        }
+        val output = mutableListOf<ImportedPath>()
+        var index = 0
+        while (index < records.size) {
+            val record = records[index]
+            val type = record.firstOrNull()?.value?.uppercase(Locale.ROOT) ?: run { index++; continue }
+            val layer = record.firstOrNull { it.code == 8 }?.value ?: "0"
+            val points = mutableListOf<Pair<Double, Double>>()
+            fun value(code: Int) = record.firstOrNull { it.code == code }?.value?.toDoubleOrNull()
+            when (type) {
+                "LINE" -> {
+                    val x1=value(10); val y1=value(20); val x2=value(11); val y2=value(21)
+                    if (x1 != null && y1 != null && x2 != null && y2 != null) {
+                        points.add(x1*scale to y1*scale); points.add(x2*scale to y2*scale)
+                    }
+                }
+                "LWPOLYLINE" -> {
+                    var x: Double? = null
+                    record.drop(1).forEach { p ->
+                        if (p.code == 10) x = p.value.toDoubleOrNull()
+                        if (p.code == 20 && x != null) { p.value.toDoubleOrNull()?.let { points.add(x!!*scale to it*scale) }; x=null }
+                    }
+                    if ((value(70)?.toInt() ?: 0) and 1 != 0 && points.size > 2) points.add(points.first())
+                }
+                "POLYLINE" -> {
+                    var j=index+1
+                    while (j<records.size && records[j].firstOrNull()?.value.equals("VERTEX",true)) {
+                        val x=records[j].firstOrNull { it.code==10 }?.value?.toDoubleOrNull()
+                        val y=records[j].firstOrNull { it.code==20 }?.value?.toDoubleOrNull()
+                        if(x!=null && y!=null) points.add(x*scale to y*scale)
+                        j++
+                    }
+                    if ((value(70)?.toInt() ?: 0) and 1 != 0 && points.size > 2) points.add(points.first())
+                    index=j
+                }
+                "CIRCLE", "ARC" -> {
+                    val x=value(10); val y=value(20); val radius=value(40)
+                    if(x!=null && y!=null && radius!=null && radius>0) {
+                        val start=if(type=="ARC") Math.toRadians(value(50) ?: 0.0) else 0.0
+                        val end=if(type=="ARC") Math.toRadians(value(51) ?: 360.0) else 2.0*PI
+                        var sweep=end-start
+                        while(sweep<=0) sweep+=2.0*PI
+                        val steps=(sweep/(PI/24.0)).toInt().coerceIn(8,96)
+                        for(k in 0..steps) { val a=start+sweep*k/steps; points.add((x+radius*cos(a))*scale to (y+radius*sin(a))*scale) }
+                    }
+                }
+                "SPLINE" -> {
+                    var x:Double?=null
+                    record.drop(1).forEach { p ->
+                        if(p.code==10) x=p.value.toDoubleOrNull()
+                        if(p.code==20 && x!=null) { p.value.toDoubleOrNull()?.let { points.add(x!!*scale to it*scale) }; x=null }
+                    }
+                }
+            }
+            if(points.size>=2) output.add(ImportedPath(layer,points))
+            index++
+        }
+        return output
+    }
     fun convertManual(
         manholes: List<Manhole>,
         pipes: List<Pipe>,
