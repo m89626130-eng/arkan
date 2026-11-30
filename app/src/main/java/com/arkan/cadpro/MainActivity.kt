@@ -370,19 +370,20 @@ private fun ArkanApp() {
 
     fun finishPendingCadDraft() {
         val points = cadDraft
-        val completed = when (mode) {
-            "LINE" -> if (points.size >= 2) CadEntity("LINE", points.take(2), currentCadLayer) else null
-            "POLYLINE" -> if (points.size >= 2) CadEntity("POLYLINE", points, currentCadLayer) else null
-            "CIRCLE" -> if (points.size >= 2) CadEntity("CIRCLE", points.take(2), currentCadLayer) else null
-            "RECTANGLE" -> if (points.size >= 2) CadEntity("RECTANGLE", points.take(2), currentCadLayer) else null
-            "ARC" -> if (points.size >= 3) CadEntity("ARC", points.take(3), currentCadLayer) else null
-            else -> null
+        val completedEntities = when (mode) {
+            "LINE" -> points.zipWithNext().map { (a, b) -> CadEntity("LINE", listOf(a, b), currentCadLayer) }
+            "POLYLINE" -> if (points.size >= 2) listOf(CadEntity("POLYLINE", points, currentCadLayer)) else emptyList()
+            "CIRCLE" -> if (points.size >= 2) listOf(CadEntity("CIRCLE", points.take(2), currentCadLayer)) else emptyList()
+            "RECTANGLE" -> if (points.size >= 2) listOf(CadEntity("RECTANGLE", points.take(2), currentCadLayer)) else emptyList()
+            "ARC" -> if (points.size >= 3) listOf(CadEntity("ARC", points.take(3), currentCadLayer)) else emptyList()
+            else -> emptyList()
         }
-        if (completed != null) {
+        if (completedEntities.isNotEmpty()) {
             // Segment lengths are preview-only while drawing; never store them as drawing entities.
-            cadEntities = cadEntities + completed
+            cadEntities = cadEntities + completedEntities
             cadRedo = emptyList()
-            status = "تم حفظ شكل $mode بدون إظهار قياسات الطول."
+            status = if (mode == "LINE") "تم إنهاء الرسم وحفظ " + completedEntities.size + " مقطع LINE."
+                else "تم حفظ شكل $mode بدون إظهار قياسات الطول."
         }
         cadDraft = emptyList()
     }
@@ -1212,27 +1213,25 @@ private fun ArkanApp() {
                         mode == "LINE" -> {
                             if (cadDraft.isEmpty()) {
                                 cadDraft = listOf(tap)
-                                status = "LINE: حدد نقطة النهاية؛ سيظهر الطول مباشرة على الرسم."
+                                status = "LINE: حدد النقطة التالية؛ اضغط ✓ لإنهاء الرسم."
                             } else {
-                                val first = cadDraft.first()
-                                val lengthPx = hypot((tap.x-first.x).toDouble(), (tap.y-first.y).toDouble())
+                                val previous = cadDraft.last()
+                                val lengthPx = hypot((tap.x-previous.x).toDouble(), (tap.y-previous.y).toDouble())
                                 if (lengthPx < 1.0) {
-                                    status = "النقطتان متقاربتان جداً؛ حدد نقطة نهاية أخرى."
+                                    status = "النقطتان متقاربتان جداً؛ حدد نقطة أخرى."
                                 } else {
                                     val lengthM = lengthPx / PX_PER_METER
-                                    val dx = (tap.x-first.x) / PX_PER_METER
-                                    val dy = -(tap.y-first.y) / PX_PER_METER
+                                    val dx = (tap.x-previous.x) / PX_PER_METER
+                                    val dy = -(tap.y-previous.y) / PX_PER_METER
                                     val angle = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
-                                    cadEntities = cadEntities + CadEntity("LINE", listOf(first, tap), currentCadLayer)
-                                    cadRedo = emptyList()
                                     measureLengthValue = lengthM
                                     measureAngleValue = angle
                                     measureDeltaX = dx.toDouble()
                                     measureDeltaY = dy.toDouble()
                                     measureLastResult = "Length: %.3f m  |  Angle: %.2f°".format(Locale.US, lengthM, angle)
                                     showMeasurePanel = false
-                                    status = measureLastResult
-                                    cadDraft = emptyList()
+                                    cadDraft = cadDraft + tap
+                                    status = "تم تحديد المقطع. اختر نقطة أخرى لمواصلة LINE أو اضغط ✓ للإنهاء."
                                 }
                             }
                         }
