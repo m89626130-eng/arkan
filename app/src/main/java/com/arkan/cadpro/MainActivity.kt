@@ -874,6 +874,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                         if (cadRedo.isNotEmpty()) { cadEntities = cadEntities + cadRedo.last(); cadRedo = cadRedo.dropLast(1); status = "Redo: تمت إعادة آخر خطوة." }
                         else status = "لا توجد خطوة لإعادتها."
                     })
+                    CadPaletteButton("💾", "SAVE DWG", { dwgSaver.launch("ARKAN_Drawing.dwg") })
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -2085,7 +2086,7 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                     "DIMENSION" -> listOf("ALIGNED" to "↗", "LINEAR" to "↔", "ANGULAR" to "∠")
                     "DIAMETER" -> listOf("RADIUS" to "R", "DIAMETER" to "Ø", "ARC LENGTH" to "⌒")
                     "SEWER NETWORK" -> listOf("PIPE" to "━", "MANHOLE" to "◉", "DIAMETER" to "Ø", "SLOPE" to "%")
-                    "EXPORT" -> listOf("CSV" to "▦", "PDF" to "▤", "KML" to "◎")
+                    "EXPORT" -> listOf("DWG" to "▣", "DXF" to "▤", "CSV" to "▦", "PDF" to "▧", "KML" to "◎")
                     else -> emptyList()
                 }
                 commandItems.forEach { (tool, icon) ->
@@ -2145,6 +2146,8 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
                                 status = "حدد العناصر أو النقاط لتنفيذ " + tool
                             }
                             "EXPORT" -> when (tool) {
+                                "DWG" -> dwgSaver.launch("ARKAN_Drawing.dwg")
+                                "DXF" -> dxfSaver.launch("ARKAN_Drawing.dxf")
                                 "CSV" -> csvSaver.launch("ARKAN_Quantity_Report.csv")
                                 "PDF" -> pdfSaver.launch("ARKAN_Report.pdf")
                                 "KML" -> showKmlDialog = true
