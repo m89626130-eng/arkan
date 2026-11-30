@@ -1,6 +1,7 @@
 package com.arkan.cadpro
 
 import android.net.Uri
+import android.content.Intent
 import android.widget.Toast
 import android.os.Bundle
 import android.graphics.Paint
@@ -178,7 +179,7 @@ private data class Manhole(val id: String, val point: Offset, val depth: Double,
 }
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { ArkanApp() } }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); val incoming = intent?.data.takeIf { intent?.action == Intent.ACTION_VIEW }; setContent { ArkanApp(incoming) } }
 }
 
 
@@ -244,7 +245,7 @@ private fun ZoomCircleButton(symbol: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ArkanApp() {
+private fun ArkanApp(initialFileUri: Uri? = null) {
     val context = LocalContext.current
     var whiteCanvas by remember { mutableStateOf(context.getSharedPreferences("arkan_settings", android.content.Context.MODE_PRIVATE).getBoolean("white_canvas", false)) }
     var showDisplaySettings by remember { mutableStateOf(false) }
@@ -531,6 +532,44 @@ private fun ArkanApp() {
         }
     }
 
+    // Handle drawings opened through Android's ACTION_VIEW file intent.
+    LaunchedEffect(initialFileUri) {
+        val uri = initialFileUri
+        if (uri != null) {
+            status = "جارٍ فتح الملف الوارد..."
+            importScope.launch {
+                try {
+                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+                    val pathName = (uri.lastPathSegment ?: "").lowercase(Locale.ROOT)
+                    val isDwg = mime.contains("dwg") || pathName.endsWith(".dwg")
+                    val isDxf = mime.contains("dxf") || pathName.endsWith(".dxf")
+                    check(isDwg || isDxf || mime == "application/octet-stream") { "صيغة الملف الوارد غير مدعومة. اختر ملف DWG أو DXF." }
+                    val converted = withContext(Dispatchers.IO) {
+                        val dxfText = if (isDwg) {
+                            LibreDwgRunner.convertDwgToDxf(context, uri).readText(Charsets.UTF_8)
+                        } else {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("تعذر قراءة ملف DXF.")
+                        }
+                        check(dxfText.contains("SECTION", true) && dxfText.contains("ENTITIES", true)) { "الملف لا يحتوي على رسم DXF صالح." }
+                        dxfText to DxfKmlImporter.convert(dxfText, utmZone.toIntOrNull() ?: 38)
+                    }
+                    importedDxfRaw = converted.first
+                    importedKml = converted.second.kml
+                    importedSummary = converted.second.summary
+                    importedLayerLengths = converted.second.layerLengths
+                    importedManholeCount = converted.second.manholeCount
+                    importedManholes = converted.second.manholes
+                    importedPaths = converted.second.paths
+                    importedDiameterLengths = converted.second.diameterLengths
+                    importedUnclassifiedGeometryLength = converted.second.unclassifiedGeometryLength
+                    dxfFileName = uri.lastPathSegment ?: if (isDwg) "DWG" else "DXF"
+                    status = "تم فتح ملف الرسم الوارد بنجاح: " + converted.second.summary
+                } catch (e: Throwable) {
+                    status = "تعذر فتح الملف الوارد: " + (e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }
+    }
     val lispPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) { lispName = uri.lastPathSegment ?: "LSP file selected"; status = "تم اختيار ملف LISP. شغّله في AutoCAD المكتبي باستخدام APPLOAD." }
     }
