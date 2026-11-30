@@ -3381,15 +3381,31 @@ private object DxfKmlImporter {
             type in setOf("LINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC", "SPLINE", "ELLIPSE") &&
                 isPipeLayerName(layerName)
         }
+        // Only recognize explicit sewer manhole/chamber identifiers.
+        // "STRUCT" was intentionally removed: it also matches building/house
+        // structural blocks and caused unrelated yellow manhole markers and
+        // oversized drawing extents when those inserts were far from the network.
+        val manholeIdentifier = Regex(
+            """(?i)(^|[^A-Z0-9])(MANHOLE|CHAMBER|MH[-_ ]?\\d*|SSWR|SEWER|SWR)([^A-Z0-9]|$)"""
+        )
         val structurePositions = entities.filter { e ->
             val block = e.firstOrNull { it.code == 2 }?.value.orEmpty()
             val layer = e.firstOrNull { it.code == 8 }?.value.orEmpty()
-            e.firstOrNull()?.value.equals("INSERT", true) && (block + " " + layer).contains(Regex("(?i)(MH|MANHOLE|STRUCT|SSWR|SEWER|CHAMBER)"))
+            e.firstOrNull()?.value.equals("INSERT", true) &&
+                (manholeIdentifier.containsMatchIn(block) || manholeIdentifier.containsMatchIn(layer))
         }.mapNotNull { e ->
             val east = e.firstOrNull { it.code == 10 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
             val north = e.firstOrNull { it.code == 20 }?.value?.toDoubleOrNull() ?: return@mapNotNull null
             val alt = e.firstOrNull { it.code == 30 }?.value?.toDoubleOrNull() ?: 0.0
             DxfPosition(east, north, alt)
+        }
+        // Repeated INSERTs at the same coordinate should not create stacked markers.
+        val uniqueStructurePositions = mutableListOf<DxfPosition>()
+        structurePositions.forEach { candidate ->
+            val alreadyPresent = uniqueStructurePositions.any { existing ->
+                hypot(existing.east - candidate.east, existing.north - candidate.north) <= 0.02
+            }
+            if (!alreadyPresent) uniqueStructurePositions.add(candidate)
         }
         val labels = entities.filter { e ->
             val type = e.firstOrNull()?.value.orEmpty().uppercase(Locale.ROOT)
@@ -3410,7 +3426,7 @@ private object DxfKmlImporter {
                 diameterLengths[diameter] = (diameterLengths[diameter] ?: 0.0) + length
             }
         }
-        val importedManholes = structurePositions.mapIndexed { index, pos ->
+        val importedManholes = uniqueStructurePositions.mapIndexed { index, pos ->
             // Only associate nearby annotation labels; never reuse a distant label for every manhole.
             val nearestStructure = labels.filter { it.text.contains("STRUCTURE", true) }
                 .map { it to hypot(it.east - pos.east, it.north - pos.north) }
