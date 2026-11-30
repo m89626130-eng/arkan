@@ -3191,7 +3191,7 @@ private object DxfKmlImporter {
                 idx++
             }
         }
-        val unitToMeter = when (insUnits) {
+        var unitToMeter = when (insUnits) {
             1 -> 0.0254       // inches
             2 -> 0.3048       // feet
             3 -> 1609.344     // miles
@@ -3215,11 +3215,46 @@ private object DxfKmlImporter {
             null, 0 -> error("وحدة الرسم غير محددة في DXF ($" + "INSUNITS=0). اختر وحدة الرسم في AutoCAD ثم احفظ DXF مجدداً: 4=mm، 5=cm، 6=m، 1=inch، 2=feet.")
             else -> error("قيمة $" + "INSUNITS غير مدعومة: $insUnits")
         }
+
+        // Some survey drawings are authored in metres but carry a stale INSUNITS=1
+        // (inches) header. Detect projected UTM coordinates before scaling: a valid
+        // UTM easting/northing pair must remain in its normal numeric range. Scaling
+        // such coordinates by 0.0254 moves them out of UTM range and creates the
+        // characteristic 2661 m -> about 68 m error.
         if (unitToMeter != 1.0) {
-            val geometricCodes = setOf(10,11,12,13,14,20,21,22,23,24,30,31,32,33,34,40)
+            val entitySection = pairs.indexOfFirst { it.code == 0 && it.value.equals("SECTION", true) &&
+                pairs.getOrNull(pairs.indexOf(it) + 1)?.let { next -> next.code == 2 && next.value.equals("ENTITIES", true) } == true }
+            if (entitySection >= 0) {
+                var rawEast: Double? = null
+                var rawNorth: Double? = null
+                var idx = entitySection + 2
+                while (idx < pairs.size && !(pairs[idx].code == 0 && pairs[idx].value.equals("ENDSEC", true))) {
+                    val p = pairs[idx]
+                    if (p.code == 10 && rawEast == null) rawEast = p.value.toDoubleOrNull()
+                    if (p.code == 20 && rawNorth == null) rawNorth = p.value.toDoubleOrNull()
+                    if (rawEast != null && rawNorth != null) break
+                    idx++
+                }
+                val looksLikeUtm = rawEast != null && rawNorth != null &&
+                    rawEast!! in 100000.0..900000.0 && rawNorth!! in 0.0..10000000.0
+                val scaledStillLooksLikeUtm = looksLikeUtm &&
+                    rawEast!! * unitToMeter in 100000.0..900000.0 &&
+                    rawNorth!! * unitToMeter in 0.0..10000000.0
+                if (looksLikeUtm && !scaledStillLooksLikeUtm) unitToMeter = 1.0
+            }
+        }
+
+        if (unitToMeter != 1.0) {
+            val coordinateAndLengthCodes = setOf(10,11,12,13,14,20,21,22,23,24,30,31,32,33,34)
+            var currentEntityType = ""
             for (idx in pairs.indices) {
                 val p = pairs[idx]
-                if (p.code in geometricCodes) {
+                if (p.code == 0) currentEntityType = p.value.uppercase(Locale.ROOT)
+                // Group code 40 is a radius for CIRCLE/ARC and text height for text,
+                // but is a dimensionless ratio for ELLIPSE. Never scale it globally.
+                val shouldScale = p.code in coordinateAndLengthCodes ||
+                    (p.code == 40 && currentEntityType in setOf("CIRCLE", "ARC", "TEXT", "MTEXT", "ATTDEF", "ATTRIB"))
+                if (shouldScale) {
                     val value = p.value.toDoubleOrNull()
                     if (value != null) pairs[idx] = p.copy(value = (value * unitToMeter).toString())
                 }
