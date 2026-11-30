@@ -3149,7 +3149,7 @@ private object DxfKmlImporter {
     // Lightweight first-pass renderer: extract common visible geometry before the
     // sewer/KML analysis expands blocks, labels and quantities.
     fun preview(raw: String): List<ImportedPath> {
-        val lines = raw.replace("\\r\\n", "\\n").replace('\\r', '\\n').lines()
+        val lines = raw.replace("\r\n", "\n").replace('\r', '\n').lines()
         val pairs = lines.chunked(2).mapNotNull { row ->
             if (row.size < 2) null else row[0].trim().toIntOrNull()?.let { PairCode(it, row[1].trim()) }
         }
