@@ -2359,6 +2359,88 @@ private fun ArkanApp(initialFileUri: Uri? = null) {
         }
     )
 
+    if (showCadEntityEditDialog) {
+        val idx = cadEntityEditIndex
+        val entity = idx?.let { cadEntities.getOrNull(it) }
+        AlertDialog(
+            onDismissRequest = { showCadEntityEditDialog = false },
+            title = { Text("EDIT SELECTED OBJECT") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (entity?.type) {
+                        "LINE" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("LENGTH (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("ANGLE (°)") }, singleLine=true)
+                        }
+                        "POLYLINE" -> OutlinedTextField(cadEditPolyLengths, { cadEditPolyLengths=it }, label={ Text("SEGMENT LENGTHS (m), comma separated") })
+                        "CIRCLE" -> OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("RADIUS (m)") }, singleLine=true)
+                        "RECTANGLE" -> {
+                            OutlinedTextField(cadEditPrimary, { cadEditPrimary=it }, label={ Text("WIDTH (m)") }, singleLine=true)
+                            OutlinedTextField(cadEditSecondary, { cadEditSecondary=it }, label={ Text("HEIGHT (m)") }, singleLine=true)
+                        }
+                        "ARC" -> Text("ARC editing: use the touch rotation handle to rotate. Radius and sweep editing is not yet supported.", color=Color.LightGray)
+                        else -> Text("Dimension editing is not supported for this entity type yet.", color=Color.LightGray)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (idx == null || entity == null) showCadEntityEditDialog = false
+                    else {
+                        val updated: CadEntity? = when (entity.type) {
+                            "LINE" -> {
+                                val length=cadEditPrimary.toDoubleOrNull(); val angle=cadEditSecondary.toDoubleOrNull()
+                                if(length==null || length<=0.0 || angle==null) null else {
+                                    val a=entity.points[0]; val rad=Math.toRadians(angle)
+                                    entity.copy(points=listOf(a,Offset(a.x+(length*PX_PER_METER*cos(rad)).toFloat(),a.y-(length*PX_PER_METER*sin(rad)).toFloat())))
+                                }
+                            }
+                            "POLYLINE" -> {
+                                val lengths=cadEditPolyLengths.split(",").mapNotNull { it.trim().toDoubleOrNull() }
+                                if(lengths.size != entity.points.size-1 || lengths.any { it<=0.0 }) null else {
+                                    val rebuilt=mutableListOf(entity.points.first())
+                                    for(i in lengths.indices) {
+                                        val a=entity.points[i]; val b=entity.points[i+1]
+                                        val oldLength=hypot((b.x-a.x).toDouble(),(b.y-a.y).toDouble())
+                                        if(oldLength<=0.0) { rebuilt.clear(); break }
+                                        val factor=lengths[i]*PX_PER_METER/oldLength
+                                        rebuilt.add(Offset((a.x+(b.x-a.x)*factor).toFloat(),(a.y+(b.y-a.y)*factor).toFloat()))
+                                    }
+                                    if(rebuilt.size==entity.points.size) entity.copy(points=rebuilt) else null
+                                }
+                            }
+                            "CIRCLE" -> {
+                                val radius=cadEditPrimary.toDoubleOrNull()
+                                if(radius==null || radius<=0.0) null else {
+                                    val c=entity.points[0]; val edge=entity.points[1]
+                                    val angle=atan2((edge.y-c.y).toDouble(),(edge.x-c.x).toDouble())
+                                    entity.copy(points=listOf(c,Offset(c.x+(radius*PX_PER_METER*cos(angle)).toFloat(),c.y+(radius*PX_PER_METER*sin(angle)).toFloat())))
+                                }
+                            }
+                            "RECTANGLE" -> {
+                                val width=cadEditPrimary.toDoubleOrNull(); val height=cadEditSecondary.toDoubleOrNull()
+                                if(width==null || height==null || width<=0.0 || height<=0.0) null else {
+                                    val a=entity.points[0]; val b=entity.points[1]
+                                    val sx=if(b.x>=a.x) 1f else -1f; val sy=if(b.y>=a.y) 1f else -1f
+                                    entity.copy(points=listOf(a,Offset(a.x+sx*(width*PX_PER_METER).toFloat(),a.y+sy*(height*PX_PER_METER).toFloat())))
+                                }
+                            }
+                            else -> entity
+                        }
+                        if(updated==null) status="Invalid dimensions. Check the values."
+                        else {
+                            cadEntities=cadEntities.toMutableList().also { it[idx]=updated }
+                            cadRedo=emptyList()
+                            status="Updated selected object dimensions."
+                            showCadEntityEditDialog=false
+                        }
+                    }
+                }) { Text("APPLY") }
+            },
+            dismissButton = { TextButton(onClick={ showCadEntityEditDialog=false }) { Text("CANCEL") } }
+        )
+    }
+
     if(showManholeDialog) AlertDialog(
         onDismissRequest={showManholeDialog=false}, title={Text("بيانات المنهول")},
         text={ Column(Modifier.verticalScroll(rememberScrollState())) {
